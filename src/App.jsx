@@ -11768,6 +11768,7 @@ function tourneyName(team) {
 // Live score text: a dark orange that reads on both the pale Fall-iday
 // score box (#fdfcd1) and Pro Bowl's white one (#f5f5f5).
 const TOURNEY_LIVE_CLR = "#B33A00";
+const sameTourneyTeam = (x, y) => Boolean(x && y && x.rosterId === y.rosterId && x.tierKey === y.tierKey);
 function TourneyPair({ x, y, g, colors, scoreBgPlayed = "#fdfcd1", scoreBgUnplayed = "#2e0020", scoreBorder = "#eb5009", nameBorder = "#eb5009" }) {
   if (!g) return null;
   const played = g.played;
@@ -11790,9 +11791,32 @@ function TourneyPair({ x, y, g, colors, scoreBgPlayed = "#fdfcd1", scoreBgUnplay
   }
   return (
     <>
-      <GBox x={x} y={y} team={tourneyName(g.a)} score={played ? g.scoreA : g.a ? "" : ""} win={played && g.winner && g.a && g.winner.rosterId === g.a.rosterId ? 1 : 0} colors={colors} scoreBg={scoreBg} scoreBorder={scoreBorder} nameBorder={nameBorder} />
-      <GBox x={x} y={y + 38} team={tourneyName(g.b)} score={played ? g.scoreB : g.b ? "" : ""} win={played && g.winner && g.b && g.winner.rosterId === g.b.rosterId ? 1 : 0} colors={colors} scoreBg={scoreBg} scoreBorder={scoreBorder} nameBorder={nameBorder} />
+      <GBox x={x} y={y} team={tourneyName(g.a)} score={played ? g.scoreA : g.a ? "" : ""} win={played && sameTourneyTeam(g.winner, g.a) ? 1 : 0} colors={colors} scoreBg={scoreBg} scoreBorder={scoreBorder} nameBorder={nameBorder} />
+      <GBox x={x} y={y + 38} team={tourneyName(g.b)} score={played ? g.scoreB : g.b ? "" : ""} win={played && sameTourneyTeam(g.winner, g.b) ? 1 : 0} colors={colors} scoreBg={scoreBg} scoreBorder={scoreBorder} nameBorder={nameBorder} />
     </>
+  );
+}
+// One side ("a" or "b") of a game, drawn on its own -- the QF, SF and
+// Final slots, whose two teams sit apart instead of as a stacked pair.
+// Same look as TourneySolo until the game has a score; then final or live
+// scores exactly like TourneyPair (2026-11-15: these slots used to be
+// TourneySolo, which has no score at all, so weeks 10-12 never showed one).
+function TourneySide({ x, y, g, side, colors }) {
+  const team = g ? g[side] : null;
+  const other = side === "a" ? "b" : "a";
+  const played = Boolean(g && g.played);
+  const live = Boolean(g && !played && g.live);
+  const own = !g ? null : played ? g[side === "a" ? "scoreA" : "scoreB"] : live ? g[side === "a" ? "liveA" : "liveB"] : null;
+  const opp = live ? g[other === "a" ? "liveA" : "liveB"] : null;
+  return (
+    <GBox
+      x={x} y={y} team={tourneyName(team)} colors={colors} nameBorder="#eb5009" scoreBorder="#eb5009"
+      score={played ? own : live ? fmt(own) : ""}
+      scoreBg={played || live ? "#fdfcd1" : "#2e0020"}
+      win={played && sameTourneyTeam(g.winner, team) ? 1 : 0}
+      scoreColor={live ? TOURNEY_LIVE_CLR : undefined}
+      scoreBold={live ? own > opp : undefined}
+    />
   );
 }
 // A single-entrant slot (a team waiting on its next game, or a bye that
@@ -11862,26 +11886,26 @@ function TournamentBracket({ data }) {
           <TourneyPair x={X.r16} y={114} g={g("LB")} colors={colors} />
           <TourneyPair x={X.r16} y={228} g={g("LC")} colors={colors} />
           <TourneyPair x={X.r16} y={342} g={g("LD")} colors={colors} />
-          <TourneySolo x={X.qf} y={57} team={(g("LA") || {}).winner} colors={colors} />
-          <TourneySolo x={X.qf} y={95} team={(g("LB") || {}).winner} colors={colors} />
-          <TourneySolo x={X.qf} y={285} team={(g("LC") || {}).winner} colors={colors} />
-          <TourneySolo x={X.qf} y={323} team={(g("LD") || {}).winner} colors={colors} />
-          <TourneySolo x={X.sf} y={171} team={(g("LQ1") || {}).winner} colors={colors} />
-          <TourneySolo x={X.sf} y={209} team={(g("LQ2") || {}).winner} colors={colors} />
-          <TourneySolo x={X.finalEntrant} y={190} team={(g("LSF") || {}).winner} colors={colors} />
+          <TourneySide x={X.qf} y={57} g={g("LQ1")} side="a" colors={colors} />
+          <TourneySide x={X.qf} y={95} g={g("LQ1")} side="b" colors={colors} />
+          <TourneySide x={X.qf} y={285} g={g("LQ2")} side="a" colors={colors} />
+          <TourneySide x={X.qf} y={323} g={g("LQ2")} side="b" colors={colors} />
+          <TourneySide x={X.sf} y={171} g={g("LSF")} side="a" colors={colors} />
+          <TourneySide x={X.sf} y={209} g={g("LSF")} side="b" colors={colors} />
+          <TourneySide x={X.finalEntrant} y={190} g={g("FINAL")} side="a" colors={colors} />
 
           {/* --- RIGHT half (mirrored) --- */}
           <TourneyPair x={tourneyMirrorX(X.r16) - BW} y={0} g={g("RA")} colors={colors} />
           <TourneyPair x={tourneyMirrorX(X.r16) - BW} y={114} g={g("RB")} colors={colors} />
           <TourneyPair x={tourneyMirrorX(X.r16) - BW} y={228} g={g("RC")} colors={colors} />
           <TourneyPair x={tourneyMirrorX(X.r16) - BW} y={342} g={g("RD")} colors={colors} />
-          <TourneySolo x={tourneyMirrorX(X.qf) - BW} y={57} team={(g("RA") || {}).winner} colors={colors} />
-          <TourneySolo x={tourneyMirrorX(X.qf) - BW} y={95} team={(g("RB") || {}).winner} colors={colors} />
-          <TourneySolo x={tourneyMirrorX(X.qf) - BW} y={285} team={(g("RC") || {}).winner} colors={colors} />
-          <TourneySolo x={tourneyMirrorX(X.qf) - BW} y={323} team={(g("RD") || {}).winner} colors={colors} />
-          <TourneySolo x={tourneyMirrorX(X.sf) - BW} y={171} team={(g("RQ1") || {}).winner} colors={colors} />
-          <TourneySolo x={tourneyMirrorX(X.sf) - BW} y={209} team={(g("RQ2") || {}).winner} colors={colors} />
-          <TourneySolo x={tourneyMirrorX(X.finalEntrant) - BW} y={190} team={(g("RSF") || {}).winner} colors={colors} />
+          <TourneySide x={tourneyMirrorX(X.qf) - BW} y={57} g={g("RQ1")} side="a" colors={colors} />
+          <TourneySide x={tourneyMirrorX(X.qf) - BW} y={95} g={g("RQ1")} side="b" colors={colors} />
+          <TourneySide x={tourneyMirrorX(X.qf) - BW} y={285} g={g("RQ2")} side="a" colors={colors} />
+          <TourneySide x={tourneyMirrorX(X.qf) - BW} y={323} g={g("RQ2")} side="b" colors={colors} />
+          <TourneySide x={tourneyMirrorX(X.sf) - BW} y={171} g={g("RSF")} side="a" colors={colors} />
+          <TourneySide x={tourneyMirrorX(X.sf) - BW} y={209} g={g("RSF")} side="b" colors={colors} />
+          <TourneySide x={tourneyMirrorX(X.finalEntrant) - BW} y={190} g={g("FINAL")} side="b" colors={colors} />
 
           {/* --- Mascots, moved into the Week-10/QF column's own empty gap
               between its two matchup pairs now that the Week-8 play-in
