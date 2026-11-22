@@ -11801,7 +11801,7 @@ function TourneyPair({ x, y, g, colors, scoreBgPlayed = "#fdfcd1", scoreBgUnplay
 // Same look as TourneySolo until the game has a score; then final or live
 // scores exactly like TourneyPair (2026-11-15: these slots used to be
 // TourneySolo, which has no score at all, so weeks 10-12 never showed one).
-function TourneySide({ x, y, g, side, colors }) {
+function TourneySide({ x, y, g, side, colors, scoreBgPlayed = "#fdfcd1", scoreBgUnplayed = "#2e0020", border = "#eb5009" }) {
   const team = g ? g[side] : null;
   const other = side === "a" ? "b" : "a";
   const played = Boolean(g && g.played);
@@ -11810,9 +11810,9 @@ function TourneySide({ x, y, g, side, colors }) {
   const opp = live ? g[other === "a" ? "liveA" : "liveB"] : null;
   return (
     <GBox
-      x={x} y={y} team={tourneyName(team)} colors={colors} nameBorder="#eb5009" scoreBorder="#eb5009"
+      x={x} y={y} team={tourneyName(team)} colors={colors} nameBorder={border} scoreBorder={border}
       score={played ? own : live ? fmt(own) : ""}
-      scoreBg={played || live ? "#fdfcd1" : "#2e0020"}
+      scoreBg={played || live ? scoreBgPlayed : scoreBgUnplayed}
       win={played && sameTourneyTeam(g.winner, team) ? 1 : 0}
       scoreColor={live ? TOURNEY_LIVE_CLR : undefined}
       scoreBold={live ? own > opp : undefined}
@@ -12071,16 +12071,16 @@ function ProBowlBracket({ data }) {
           {/* --- LEFT half --- */}
           <TourneyPair x={X.qf} y={45} g={g("LQ1")} colors={colors} scoreBgPlayed="#f5f5f5" scoreBgUnplayed="#f5f5f5" scoreBorder={BR_LINE} nameBorder={BR_LINE} />
           <TourneyPair x={X.qf} y={235} g={g("LQ2")} colors={colors} scoreBgPlayed="#f5f5f5" scoreBgUnplayed="#f5f5f5" scoreBorder={BR_LINE} nameBorder={BR_LINE} />
-          <TourneySolo x={X.sf} y={64} team={(g("LQ1") || {}).winner} colors={colors} nameBorder={BR_LINE} showScorePlaceholder={false} />
-          <TourneySolo x={X.sf} y={254} team={(g("LQ2") || {}).winner} colors={colors} nameBorder={BR_LINE} showScorePlaceholder={false} />
-          <TourneySolo x={X.finalEntrant} y={159} team={(g("LSF") || {}).winner} colors={colors} nameBorder={BR_LINE} showScorePlaceholder={false} />
+          <TourneySide x={X.sf} y={64} g={g("LSF")} side="a" colors={colors} scoreBgPlayed="#f5f5f5" scoreBgUnplayed="#f5f5f5" border={BR_LINE} />
+          <TourneySide x={X.sf} y={254} g={g("LSF")} side="b" colors={colors} scoreBgPlayed="#f5f5f5" scoreBgUnplayed="#f5f5f5" border={BR_LINE} />
+          <TourneySide x={X.finalEntrant} y={159} g={g("FINAL")} side="a" colors={colors} scoreBgPlayed="#f5f5f5" scoreBgUnplayed="#f5f5f5" border={BR_LINE} />
 
           {/* --- RIGHT half (mirrored) --- */}
           <TourneyPair x={proBowlMirrorX(X.qf) - BW} y={45} g={g("RQ1")} colors={colors} scoreBgPlayed="#f5f5f5" scoreBgUnplayed="#f5f5f5" scoreBorder={BR_LINE} nameBorder={BR_LINE} />
           <TourneyPair x={proBowlMirrorX(X.qf) - BW} y={235} g={g("RQ2")} colors={colors} scoreBgPlayed="#f5f5f5" scoreBgUnplayed="#f5f5f5" scoreBorder={BR_LINE} nameBorder={BR_LINE} />
-          <TourneySolo x={proBowlMirrorX(X.sf) - BW} y={64} team={(g("RQ1") || {}).winner} colors={colors} nameBorder={BR_LINE} showScorePlaceholder={false} />
-          <TourneySolo x={proBowlMirrorX(X.sf) - BW} y={254} team={(g("RQ2") || {}).winner} colors={colors} nameBorder={BR_LINE} showScorePlaceholder={false} />
-          <TourneySolo x={proBowlMirrorX(X.finalEntrant) - BW} y={159} team={(g("RSF") || {}).winner} colors={colors} nameBorder={BR_LINE} showScorePlaceholder={false} />
+          <TourneySide x={proBowlMirrorX(X.sf) - BW} y={64} g={g("RSF")} side="a" colors={colors} scoreBgPlayed="#f5f5f5" scoreBgUnplayed="#f5f5f5" border={BR_LINE} />
+          <TourneySide x={proBowlMirrorX(X.sf) - BW} y={254} g={g("RSF")} side="b" colors={colors} scoreBgPlayed="#f5f5f5" scoreBgUnplayed="#f5f5f5" border={BR_LINE} />
+          <TourneySide x={proBowlMirrorX(X.finalEntrant) - BW} y={159} g={g("FINAL")} side="b" colors={colors} scoreBgPlayed="#f5f5f5" scoreBgUnplayed="#f5f5f5" border={BR_LINE} />
 
           {/* --- Center: logo, trophy, Champion, PFA mark, legend --- */}
           <GSlot x={X.center + 18} y={21} w={BW - 36} h={34} label="UFL" src={PRO_BOWL_LOGO} />
