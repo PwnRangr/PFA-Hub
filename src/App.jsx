@@ -13030,6 +13030,8 @@ export default function App() {
   const [draftDataCache, setDraftDataCache] = useState({});
   const [draftDataLoading, setDraftDataLoading] = useState({});
   const [nflState, setNflState] = useState(null);
+  // A newer Sleeper week than the one this page loaded with (2026-11-22).
+  const [newerWeek, setNewerWeek] = useState(null);
   const [leagueMap, setLeagueMap] = useState(LEAGUE_HISTORY[CURRENT_SEASON]);
   const [standingsSeason, setStandingsSeason] = useState(CURRENT_SEASON);
   const [standingsCache, setStandingsCache] = useState({});
@@ -14152,6 +14154,33 @@ export default function App() {
   // buttons before it. correctClub4000HistoricalEntry itself stays in
   // storage.js as reusable machinery for the next one-off fix, same as
   // correctClub300HistoricalEntry.
+
+  // ── Week rollover while the page is open (2026-11-22, mistakes.md #50) ──
+  // nflState is fetched once, at load. A tab left open across Sleeper's
+  // Tuesday rollover kept the old week everywhere: Tournament live scores
+  // polled last week and its finished round never resolved. Re-check every
+  // 5 minutes and whenever the tab comes back into view. Coming back to a
+  // tab that's behind reloads it (nothing is mid-edit after being away);
+  // a tab that's open and in use gets a banner and reloads on a click.
+  useEffect(() => {
+    if (!nflState) return;
+    let stopped = false;
+    const check = async (reloadIfBehind) => {
+      try {
+        const st = await j(`${SLEEPER}/state/nfl`);
+        if (stopped) return;
+        const wk = st.week || 1;
+        if (wk !== nflState.week || String(st.season) !== String(nflState.season)) {
+          if (reloadIfBehind) window.location.reload();
+          else setNewerWeek(wk);
+        }
+      } catch (e) {}
+    };
+    const id = setInterval(() => { if (!document.hidden) check(false); }, 5 * 60 * 1000);
+    const onVisible = () => { if (document.visibilityState === "visible") check(true); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { stopped = true; clearInterval(id); document.removeEventListener("visibilitychange", onVisible); };
+  }, [nflState]);
 
   // initial: live Sleeper + discovery of the other 12 leagues via the commissioner
   useEffect(() => {
@@ -16838,6 +16867,19 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full" style={{ background: C.ink, color: C.chalk, fontFamily: "'Barlow', sans-serif" }}>
+      {newerWeek != null && (
+        <div style={{
+          position: "fixed", left: 16, right: 16, bottom: 16, zIndex: 1000, maxWidth: 520, margin: "0 auto",
+          background: C.panel, border: `1px solid ${C.gold}`, borderRadius: 6, padding: "10px 14px",
+          display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, fontSize: 14,
+        }}>
+          <span>Week {newerWeek} has started. Refresh to see this week's games and scores.</span>
+          <button
+            onClick={() => window.location.reload()}
+            style={{ background: C.gold, color: C.ink, fontWeight: 700, border: "none", borderRadius: 4, padding: "6px 12px", cursor: "pointer", whiteSpace: "nowrap" }}
+          >Refresh</button>
+        </div>
+      )}
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Urbanist:wght@600;700;800&display=swap');
         ::-webkit-scrollbar { height: 6px; width: 8px; }
