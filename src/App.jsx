@@ -1463,6 +1463,9 @@ const X_POINTS_RULES = {
 // silently crown the wrong team.
 const PLAYOFF_START_WEEK = { NFL: 14, USFL: 14, XFL: 14 };
 const playoffStartWeekFor = (tKey) => PLAYOFF_START_WEEK[tKey] || 15;
+// Keeps a polled live week (and its marker) when the slower initial
+// cache-first load lands after the first poll (#51).
+const pickLiveWeek = (prev, wk) => (prev && prev.__polledAt && prev[wk] ? { [wk]: prev[wk], __liveWeek: wk, __polledAt: prev.__polledAt } : {});
 // Points totals and win/loss counts span weeks 1-17 — Troy, 2026-08-28:
 // "Most least points in the Alliance and Leagues should only include week
 // 1-17." Week 18 is the novelty/exhibition slot and is excluded from every
@@ -9862,6 +9865,7 @@ const LIVE_BRACKET_SCORED_TIERS = [
 function r3LiveTuple(g) {
   if (!g) return r3Blank;
   if (g.played) return [g.a.team, fmt(g.scoreA), g.b.team, fmt(g.scoreB)];
+  if (g.live) return [g.a.team, fmt(g.scoreA), g.b.team, fmt(g.scoreB)];
   if (g.a && g.b) return [g.a.team, "", g.b.team, ""];
   if (g.a) return [g.a.team, "", "", ""];
   if (g.b) return ["", "", g.b.team, ""];
@@ -11274,7 +11278,7 @@ function resolveUsflXflSeries(left, right, scores) {
     return { team, w15, w16, w17, cum2, cum3 };
   };
   const L = side(left), R = side(right);
-  const decided = L.cum3 !== null && R.cum3 !== null && L.cum3 !== R.cum3;
+  const decided = scores.__liveWeek !== 17 && L.cum3 !== null && R.cum3 !== null && L.cum3 !== R.cum3;
   const leftWon = decided && L.cum3 > R.cum3;
   return { L, R, decided, leftWon };
 }
@@ -11510,7 +11514,10 @@ function computeTourneySeeds(standingsCache, leagueMap) {
 // (2026-11-08, mistakes.md #48). Sleeper roster ids restart at 1 in every
 // league, so a bare-id map built from ten tiers' matchups let whichever
 // tier's fetch finished last overwrite everyone else's score for that id.
-const tourneyScoreKey = (t) => `${t.tierKey}:${t.rosterId}`;
+// Tier playoff brackets (one league each) build refs with no tierKey and
+// score maps keyed by bare rosterId; the #48 change sent them looking up
+// "undefined:N", so no bracket game could ever resolve (2026-12-10, #51).
+const tourneyScoreKey = (t) => (t.tierKey ? `${t.tierKey}:${t.rosterId}` : t.rosterId);
 
 function tourneyPlay(a, b, week, scores, countsAsWin = true) {
   if (!a || !b) return { a, b, winner: null, loser: null, played: false };
@@ -11518,6 +11525,12 @@ function tourneyPlay(a, b, week, scores, countsAsWin = true) {
   const sa = wk[tourneyScoreKey(a)], sb = wk[tourneyScoreKey(b)];
   if (typeof sa !== "number" || typeof sb !== "number" || sa === sb) {
     return { a, b, scoreA: sa, scoreB: sb, winner: null, loser: null, played: false };
+  }
+  // A tier bracket's score map marks the week still being played
+  // (__liveWeek). Its scores show, but a live lead never advances anyone
+  // into the next round -- same rule as the tournaments (#48, #51).
+  if (scores.__liveWeek === week) {
+    return { a, b, scoreA: sa, scoreB: sb, winner: null, loser: null, played: false, live: true };
   }
   const aWon = sa > sb;
   const winnerBase = aWon ? a : b, loserBase = aWon ? b : a;
@@ -14481,9 +14494,27 @@ export default function App() {
         await fetchWeek(wk);
         if (cancelled) return;
       }
-      if (!cancelled) setLiveBracketScores((c) => ({ ...c, [tierKey]: weekMap }));
+      weekMap.__liveWeek = nflState.week;
+      if (!cancelled) setLiveBracketScores((c) => ({ ...c, [tierKey]: { ...weekMap, ...pickLiveWeek(c[tierKey], nflState.week) } }));
     })();
-    return () => { cancelled = true; };
+    // Poll the week in progress once a minute while the tab is visible
+    // (2026-12-10, #51). Straight from Sleeper, every roster -- not through
+    // getWeeklyResultCached, whose in-memory cache froze the first read for
+    // the whole visit. Same pattern as the Tournament poll (#48).
+    const liveWk = nflState.week;
+    const pollable = liveWk >= playoffStartWeekFor(tierKey) && liveWk <= X_SEASON_WEEKS;
+    const poll = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      try {
+        const m = await j(`${SLEEPER}/league/${leagueId}/matchups/${liveWk}`);
+        if (cancelled || !Array.isArray(m)) return;
+        const wkScores = {};
+        m.forEach((t) => { if (t.roster_id != null) wkScores[t.roster_id] = t.points || 0; });
+        setLiveBracketScores((c) => ({ ...c, [tierKey]: { ...(c[tierKey] || {}), [liveWk]: wkScores, __liveWeek: liveWk, __polledAt: Date.now() } }));
+      } catch (e) {}
+    };
+    const id = pollable ? setInterval(poll, 60000) : null;
+    return () => { cancelled = true; if (id) clearInterval(id); };
   }, [view, tierKey, standingsSeason, nflState, leagueMap, getWeeklyResultCached]);
 
   // Available Teams — Relegation Bowl auto-detection, 2026-09-06. Same
@@ -14516,6 +14547,7 @@ export default function App() {
           await fetchWeek(wk);
           if (cancelled) return;
         }
+        weekMap.__liveWeek = nflState.week;
         if (!cancelled) setAvailableTeamsBracketScores((c) => ({ ...c, [tKey]: weekMap }));
       }));
     })();
