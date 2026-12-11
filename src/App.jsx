@@ -1097,6 +1097,10 @@ const TIERS = [
 // (a folded league like PION showing up in historical data) sort last
 // rather than jumping to the front on an undefined lookup.
 const TIER_ORDER = Object.fromEntries(TIERS.map((t, i) => [t.key, i]));
+// College divisions, by the tier each one starts at (Troy, 2026-12-10):
+// Division I runs SEC down to SUN, Division II runs SOCO down to FLHS.
+// NFL/USFL/XFL sit above both and carry no division label.
+const DIVISION_STARTS = { SEC: "Division I", SOCO: "Division II" };
 const tierRank = (tierKey) => (TIER_ORDER[tierKey] != null ? TIER_ORDER[tierKey] : 999);
 
 // Shared row sorter for the click-to-sort tables. `get(row, key)` returns
@@ -18259,13 +18263,63 @@ export default function App() {
               style={{ background: C.panel, border: `1px solid ${C.line}`, color: C.chalk }}
             />
             <div className="space-y-1.5">
-              {availableTeamsList
-                .filter((r) => {
-                  const q = availableTeamsQuery.trim().toLowerCase();
-                  if (!q) return true;
-                  return r.team.toLowerCase().includes(q) || r.coach.toLowerCase().includes(q) || r.tierName.toLowerCase().includes(q);
-                })
-                .map((r) => (
+              {(() => {
+                // Grouped by league in ladder order (rows already arrive that
+                // way -- allAvailabilityRows walks TIERS), with a Division I /
+                // Division II banner where each division starts (2026-12-10).
+                // Search still filters first; a league or division with no
+                // matching rows draws nothing.
+                const q = availableTeamsQuery.trim().toLowerCase();
+                const shown = availableTeamsList.filter((r) => !q || r.team.toLowerCase().includes(q) || r.coach.toLowerCase().includes(q) || r.tierName.toLowerCase().includes(q));
+                const groups = [];
+                shown.forEach((r) => {
+                  const last = groups[groups.length - 1];
+                  if (last && last.tierKey === r.tierKey) last.rows.push(r);
+                  else groups.push({ tierKey: r.tierKey, tierName: r.tierName, rows: [r] });
+                });
+                groups.sort((a, b) => tierRank(a.tierKey) - tierRank(b.tierKey));
+                let division = null;
+                const out = [];
+                groups.forEach((g) => {
+                  const startsHere = DIVISION_STARTS[g.tierKey];
+                  const divNow = startsHere || (tierRank(g.tierKey) >= tierRank("SOCO") ? "Division II" : tierRank(g.tierKey) >= tierRank("SEC") ? "Division I" : null);
+                  if (divNow && divNow !== division) {
+                    out.push(
+                      <div key={`div:${divNow}`} className="flex items-center gap-3 pt-5 pb-1">
+                        <div className="flex-1" style={{ height: 1, background: C.goldDim }} />
+                        <div className="text-xl uppercase leading-none" style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, color: C.gold, letterSpacing: "0.12em" }}>
+                          {divNow}
+                        </div>
+                        <div className="flex-1" style={{ height: 1, background: C.goldDim }} />
+                      </div>
+                    );
+                  }
+                  division = divNow;
+                  out.push(
+                    <div key={`tier:${g.tierKey}`} className="flex items-baseline justify-between gap-2 px-3 py-1.5 mt-3 rounded-sm" style={{ background: C.ink, borderLeft: `3px solid ${C.gold}` }}>
+                      <div className="flex items-baseline gap-2 min-w-0">
+                        <span className="text-lg uppercase leading-none truncate" style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, color: C.chalk }}>
+                          {g.tierName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTierKey(g.tierKey);
+                            setView("standings");
+                          }}
+                          className="text-xs uppercase tracking-wider shrink-0"
+                          style={{ color: C.slate }}
+                          title="Open this league's Standings"
+                        >
+                          {g.tierKey}
+                        </button>
+                      </div>
+                      <span className="text-xs uppercase tracking-widest shrink-0" style={{ color: C.slate }}>
+                        {g.rows.length} available
+                      </span>
+                    </div>
+                  );
+                  g.rows.forEach((r) => out.push(
                   <div key={`${r.tierKey}:${r.rosterId}`} className="flex items-center gap-3 px-3 py-2.5 rounded-sm" style={{ background: C.panel, border: `1px solid ${C.line}` }}>
                     <TeamMark team={r.team} tierKey={r.tierKey} size={44} />
                     <div className="min-w-0 flex-1">
@@ -18315,7 +18369,10 @@ export default function App() {
                       {r.draftPick ? `${ordinal(r.draftPick)} pick` : "Details"}
                     </button>
                   </div>
-                ))}
+                  ));
+                });
+                return out;
+              })()}
               {availableTeamsList.length === 0 && (
                 <div className="py-10 text-center text-sm rounded-sm" style={{ border: `1px dashed ${C.line}`, color: C.slate }}>
                   No available teams right now.
