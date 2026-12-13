@@ -6798,6 +6798,11 @@ const SUN_CLR = {
   "App State": ["#0A0A0A", "#FFCC00"], "Arlington": ["#F58025", "#0064B1"],
   "Little Rock": ["#7C2529", "#CBB677"], "S Miss": ["#0A0A0A", "#FFAB00"],
   "S Alabama": ["#FFFFFF", "#00205B"], "AK State": ["#CC092F", "#000000"],
+  // Live brackets show "Arkansas State" (Troy, 2026-12-13). "AK State" stays
+  // for the 2023-2025 brackets, which spell it that way. r3ShortName can't
+  // match "Arkansas State Red Wolves" to "AK State" (AK isn't expanded), so
+  // without this key the live box showed the full name with no colour.
+  "Arkansas State": ["#CC092F", "#000000"],
   "GA Southern": ["#041E42", "#FFFFFF"], "Carolina": ["#006F71", "#B3A369"],
   "Old Dominion": ["#003057", "#FFFFFF"], "Marshall": ["#00B140", "#FFFFFF"],
   "Troy": ["#8A2432", "#FFFFFF"], "Texas State": ["#501214", "#AC9155"],
@@ -7598,7 +7603,8 @@ const TIER_SHORT_TO_FULL = {
     "Washington State": "Washington State Cougars",
   },
   SUN: {
-    "AK State": "Arkansas State Red Wolves", Carolina: "Carolina Chanticleers",
+    "AK State": "Arkansas State Red Wolves", "Arkansas State": "Arkansas State Red Wolves",
+    Carolina: "Carolina Chanticleers",
     "GA State": "Georgia State Panthers",
   },
   SOCO: {
@@ -9742,7 +9748,11 @@ const R3_LIVE = {
     // (a real 2024 conference move, not a spreadsheet artifact -- an
     // earlier 2026-08-07 conclusion said the opposite and was itself
     // wrong, corrected 2026-08-22) lives on the TEAM_ART entries above.
-    aliases: { "West Virgnia Mountaineers": "W Virginia", "Northern Iowa Panthers": "N Iowa" },
+    // 2026-12-10/13: entries keyed by ROSTER_IDENTITY's canonical names (the
+    // 2026-08-22 rename left the older spellings here unmatched, so those
+    // teams' live boxes showed the full name with no colour).
+    aliases: { "West Virgnia Mountaineers": "W Virginia", "Northern Iowa Panthers": "N Iowa",
+      "Oklahoma State Cowboys": "OSU", "Northern Colorado Bears": "N Colorado" },
   },
   ACC: {
     colors: ACC_CLR, logoSrc: ACC_MARK, trophy: ACC_TROPHY, logo: "ACC",
@@ -9759,7 +9769,11 @@ const R3_LIVE = {
     // "Chatanooga" is a live misspelling of Chattanooga (missing a "t") — not
     // something to silently "fix" in their data, just cover it here so the
     // bracket still renders that team's real colour rather than the default.
-    aliases: { "Chatanooga Mocs": "Chattanooga", "Tennessee Martin Skyhawks": "Martin" },
+    // 2026-12-10/13: entries keyed by ROSTER_IDENTITY's canonical names (the
+    // 2026-08-22 rename left the older spellings here unmatched, so those
+    // teams' live boxes showed the full name with no colour).
+    aliases: { "Chatanooga Mocs": "Chattanooga", "Tennessee Martin Skyhawks": "Martin",
+      "Jacksonville State Gamecocks": "Jax State", "West Carolina Catamounts": "Carolina" },
   },
   IVY: {
     colors: IVY_CLR, logoSrc: IVY_MARK, trophy: IVY_TROPHY, logo: "Ivy",
@@ -9768,7 +9782,11 @@ const R3_LIVE = {
   SWAC: {
     colors: SWAC_CLR, logoSrc: SWAC_MARK, trophy: SWAC_TROPHY, logo: "SWAC",
     banners: SWAC_BANNERS, consoBanners: SWAC_CONSO_BANNERS,
-    aliases: { "S.C. State Bulldogs": "SC St" },
+    // 2026-12-10/13: entries keyed by ROSTER_IDENTITY's canonical names (the
+    // 2026-08-22 rename left the older spellings here unmatched, so those
+    // teams' live boxes showed the full name with no colour).
+    aliases: { "S.C. State Bulldogs": "SC St", "South Carolina State Bulldogs": "SC St",
+      "PVAMU Panthers": "PVAM", "Texas Southern Tigers": "TX Southern" },
     // "Princeton Tigers" appears in SWAC's live data — Princeton is an Ivy
     // school with no SWAC colour key. Same class as the known Arkansas/Big
     // Ten and Morgan State/GLIAC cross-tier errors; NOT guessed at here.
@@ -9779,7 +9797,11 @@ const R3_LIVE = {
     // Live name has its words reversed ("Northern Ohio" vs the real "Ohio
     // Northern") but is unambiguously the same school (Polar Bears is Ohio
     // Northern's actual mascot).
-    aliases: { "Northern Ohio Polar Bears": "Ohio N" },
+    // 2026-12-10/13: entries keyed by ROSTER_IDENTITY's canonical names (the
+    // 2026-08-22 rename left the older spellings here unmatched, so those
+    // teams' live boxes showed the full name with no colour).
+    aliases: { "Northern Ohio Polar Bears": "Ohio N", "Ohio Northern Polar Bears": "Ohio N",
+      "WI Parkside Rangers": "Parkside" },
     // "Morgan State Bears" appears in GLIAC's live data — Morgan State is a
     // SWAC school with no GLIAC colour key. NOT guessed at here.
   },
