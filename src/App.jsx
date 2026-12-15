@@ -13057,6 +13057,11 @@ export default function App() {
   // {tierKey: {week: {rosterId: points}}} -- see the fetch effect below and
   // buildR3LiveScored above. Only populated for LIVE_BRACKET_SCORED_TIERS.
   const [liveBracketScores, setLiveBracketScores] = useState({});
+  // Regular-season W / PF per roster, rebuilt from weekly results, keyed
+  // `${tierKey}_${year}` -> { [rosterId]: { w, l, pts } }. Playoff seeding
+  // reads this once a tier's playoffs start (#52, 2026-12-15).
+  const [regSeasonRecords, setRegSeasonRecords] = useState({});
+  const regSeasonInFlightRef = useRef(new Set());
   const [availableTeamsBracketScores, setAvailableTeamsBracketScores] = useState({}); // 2026-09-06: same shape as liveBracketScores, but ALL 13 tiers at once — the Standings tab's version only ever fetches the one currently-selected tierKey, Available Teams needs every tier's Relegation Bowl status simultaneously
   const [dirQuery, setDirQuery] = useState("");
   const [club300Query, setClub300Query] = useState("");
@@ -13656,6 +13661,58 @@ export default function App() {
     },
     [nflState]
   );
+
+  // ── Frozen regular-season records for playoff seeding (#52, 2026-12-15) ──
+  // Sleeper's own playoffs are OFF in every league (confirmed 2026-08-20), so
+  // Sleeper keeps adding each playoff week to every roster's wins and fpts.
+  // computeBracket seeded from those live totals, so once week 14 was graded
+  // the NFL/USFL/XFL seeds reshuffled: 8 of 16 NFL week-14 games, 3 of 4
+  // USFL and 4 of 4 XFL were redrawn as games nobody played (checked against
+  // Sleeper's real week-14 matchups, 2026-12-15). The live PF blend (#40)
+  // could reshuffle tied records even mid-week.
+  // Fix: from the first playoff week on, seed from W / PF rebuilt from weeks
+  // 1..(start-1) of weekly results. Seeded that way, all 24 real week-14
+  // games match. Wins rebuilt this way equal Sleeper's own in all 13 leagues;
+  // PF can differ from Sleeper's fpts by a point or so (stat corrections land
+  // in the weekly scores, not in fpts) -- it only breaks ties on wins, and it
+  // changed no 2026 seed in any league.
+  useEffect(() => {
+    if (mode !== "live" || !nflState || !nflState.week) return;
+    const year = CURRENT_SEASON;
+    TIERS.forEach((tier) => {
+      const tKey = tier.key;
+      const leagueId = leagueMap[tKey];
+      const start = playoffStartWeekFor(tKey);
+      const recKey = `${tKey}_${year}`;
+      if (!leagueId || nflState.week < start) return;
+      // A ref, not state, marks a load in flight: this effect re-runs
+      // whenever nflState/getWeeklyResultCached change, and a cancel-on-
+      // cleanup flag would drop a load that was still running.
+      if (regSeasonRecords[recKey] || regSeasonInFlightRef.current.has(recKey)) return;
+      regSeasonInFlightRef.current.add(recKey);
+      (async () => {
+        const weeks = Array.from({ length: start - 1 }, (_, i) => i + 1);
+        const results = await Promise.all(weeks.map((wk) => getWeeklyResultCached(tKey, leagueId, year, wk)));
+        regSeasonInFlightRef.current.delete(recKey);
+        if (results.some((r) => !r || !Array.isArray(r.pairs) || !r.pairs.length)) {
+          // Left unset, so the next dependency change retries; until then
+          // computeBracket shows no bracket rather than a wrongly seeded one.
+          console.warn(`Playoff seeding: couldn't load ${tKey}'s regular-season weeks; will retry`);
+          return;
+        }
+        const rec = {};
+        const at = (id) => (rec[id] = rec[id] || { w: 0, l: 0, pts: 0 });
+        results.forEach((r) => r.pairs.forEach(({ a, b }) => {
+          if (!a || !b || a.rosterId == null || b.rosterId == null) return;
+          const pa = a.points || 0, pb = b.points || 0;
+          at(a.rosterId).pts += pa; at(b.rosterId).pts += pb;
+          if (pa > pb) { at(a.rosterId).w++; at(b.rosterId).l++; }
+          else if (pb > pa) { at(b.rosterId).w++; at(a.rosterId).l++; }
+        }));
+        setRegSeasonRecords((c) => ({ ...c, [recKey]: rec }));
+      })();
+    });
+  }, [mode, nflState, leagueMap, getWeeklyResultCached, regSeasonRecords]);
 
   // Turns one week's `pairs` (see buildPairsWithBench) into a per-roster
   // "W"/"L"/"T" for that week. Equal points = tie, the same signal Sleeper's
@@ -14962,13 +15019,28 @@ export default function App() {
     if (!format) return null;
     const seasonMap = seasonArg === CURRENT_SEASON ? leagueMap : LEAGUE_HISTORY[seasonArg] || {};
     const id = seasonMap[tKey];
-    const rows = id ? standingsCache[id] : null;
+    let rows = id ? standingsCache[id] : null;
     if (!rows || !rows.length) return null;
+
+    // From the first playoff week on, seed from the frozen regular-season
+    // record, never the live one (#52). Every roster that played the regular
+    // season stays in the seeding, coach or not -- a coach leaving mid-
+    // playoffs must not shift everyone else's seed.
+    const frozen = seasonArg === CURRENT_SEASON && nflState && nflState.week >= playoffStartWeekFor(tKey);
+    if (frozen) {
+      const rec = regSeasonRecords[`${tKey}_${CURRENT_SEASON}`];
+      if (!rec) return null; // no bracket beats a wrongly seeded one
+      rows = rows.map((r) => {
+        const x = rec[r.rosterId];
+        return { ...r, w: x ? x.w : 0, l: x ? x.l : 0, pts: x ? x.pts : 0 };
+      });
+    }
+    const seated = (r) => frozen || r.coach !== "—";
 
     const sortByRecord = (arr) => [...arr].sort((a, b) => b.w - a.w || b.pts - a.pts);
 
     if (format === "top8-cascade") {
-      const ranked = sortByRecord(rows.filter((r) => r.coach !== "—"));
+      const ranked = sortByRecord(rows.filter(seated));
       return {
         format,
         playoffSeeds: ranked.slice(0, 8),
@@ -14977,7 +15049,7 @@ export default function App() {
     }
 
     if (format === "conference-division") {
-      const active = rows.filter((r) => r.coach !== "—" && r.division);
+      const active = rows.filter((r) => seated(r) && r.division);
       const confSeeds = {};
       const confConsolation = {};
       ["AFC", "NFC"].forEach((confName) => {
@@ -15006,7 +15078,7 @@ export default function App() {
     }
 
     if (format === "division-only") {
-      const active = rows.filter((r) => r.coach !== "—" && r.division);
+      const active = rows.filter((r) => seated(r) && r.division);
       const byDivision = {};
       active.forEach((r) => {
         (byDivision[r.division] = byDivision[r.division] || []).push(r);
@@ -15024,7 +15096,7 @@ export default function App() {
     }
 
     if (format === "conference-top4") {
-      const active = rows.filter((r) => r.coach !== "—" && r.division);
+      const active = rows.filter((r) => seated(r) && r.division);
       const divisions = [...new Set(active.map((r) => r.division))].sort((a, b) => a - b);
       const names = TWO_CONF_NAMES[tKey] || {};
       const [confA, confB] = divisions;
@@ -15044,7 +15116,7 @@ export default function App() {
     }
 
     if (format === "division-playin") {
-      const active = rows.filter((r) => r.coach !== "—" && r.division);
+      const active = rows.filter((r) => seated(r) && r.division);
       const byDivision = {};
       active.forEach((r) => {
         (byDivision[r.division] = byDivision[r.division] || []).push(r);
@@ -15279,7 +15351,7 @@ export default function App() {
   // are unchanged, just no longer called on every render.
   const bracket = useMemo(
     () => (mode === "live" ? computeBracket(tierKey) : null),
-    [mode, tierKey, standingsSeason, leagueMap, standingsCache]
+    [mode, tierKey, standingsSeason, leagueMap, standingsCache, nflState, regSeasonRecords]
   );
   // Declared AFTER `bracket` on purpose — it reads it. (See the TDZ note: a
   // const that reads another const must sit below it.)
@@ -15589,7 +15661,7 @@ export default function App() {
       });
     });
     return out;
-  }, [mode, availableTeamsOverrides, availableTeamsBracketScores, leagueMap, standingsCache, sheetStatusByRosterKey]);
+  }, [mode, availableTeamsOverrides, availableTeamsBracketScores, leagueMap, standingsCache, sheetStatusByRosterKey, nflState, regSeasonRecords]);
 
   // Public-facing list: just the teams actually on the board right now.
   const availableTeamsList = useMemo(
