@@ -13676,11 +13676,23 @@ export default function App() {
   // PF can differ from Sleeper's fpts by a point or so (stat corrections land
   // in the weekly scores, not in fpts) -- it only breaks ties on wins, and it
   // changed no 2026 seed in any league.
+  //
+  // 2026-12-16 (#53): the first version loaded every tier on every page load
+  // through getWeeklyResultCached -- ~180 Firestore reads per visit, which
+  // exhausted the project's free daily read quota within a day of playoff
+  // traffic (every Firestore read on the site then failed with 429 until the
+  // midnight-Pacific reset). Now: matchups straight from Sleeper (no
+  // Firestore at all), and only for the tier being viewed -- plus every tier
+  // on Available Teams once week 17 is under way, the only time its
+  // Relegation Bowl check can use a bracket.
   useEffect(() => {
     if (mode !== "live" || !nflState || !nflState.week) return;
     const year = CURRENT_SEASON;
+    const wanted = new Set([tierKey]);
+    if (view === "availableteams" && nflState.week >= X_SEASON_WEEKS) TIERS.forEach((t) => wanted.add(t.key));
     TIERS.forEach((tier) => {
       const tKey = tier.key;
+      if (!wanted.has(tKey)) return;
       const leagueId = leagueMap[tKey];
       const start = playoffStartWeekFor(tKey);
       const recKey = `${tKey}_${year}`;
@@ -13692,7 +13704,19 @@ export default function App() {
       regSeasonInFlightRef.current.add(recKey);
       (async () => {
         const weeks = Array.from({ length: start - 1 }, (_, i) => i + 1);
-        const results = await Promise.all(weeks.map((wk) => getWeeklyResultCached(tKey, leagueId, year, wk)));
+        // One Sleeper call per week; pairs by matchup_id, same pairing rule
+        // as buildPairsWithBench. A failed week resolves to null.
+        const results = await Promise.all(weeks.map((wk) =>
+          j(`${SLEEPER}/league/${leagueId}/matchups/${wk}`)
+            .then((m) => {
+              const byMatch = {};
+              (m || []).forEach((t) => { if (t.matchup_id) (byMatch[t.matchup_id] = byMatch[t.matchup_id] || []).push(t); });
+              const pairs = Object.values(byMatch).filter((p) => p.length === 2)
+                .map(([a, b]) => ({ a: { rosterId: a.roster_id, points: a.points || 0 }, b: { rosterId: b.roster_id, points: b.points || 0 } }));
+              return { pairs };
+            })
+            .catch(() => null)
+        ));
         regSeasonInFlightRef.current.delete(recKey);
         if (results.some((r) => !r || !Array.isArray(r.pairs) || !r.pairs.length)) {
           // Left unset, so the next dependency change retries; until then
@@ -13712,7 +13736,7 @@ export default function App() {
         setRegSeasonRecords((c) => ({ ...c, [recKey]: rec }));
       })();
     });
-  }, [mode, nflState, leagueMap, getWeeklyResultCached, regSeasonRecords]);
+  }, [mode, nflState, leagueMap, tierKey, view, regSeasonRecords]);
 
   // Turns one week's `pairs` (see buildPairsWithBench) into a per-roster
   // "W"/"L"/"T" for that week. Equal points = tie, the same signal Sleeper's
