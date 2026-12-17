@@ -3246,8 +3246,27 @@ function ShameMark({ losses, size }) {
 // since this is a standalone component, not something with direct access
 // to App's state. Migrated 2026-08-21; see COACH_TROPHIES_ARCHIVE's
 // comment near the top of this file.
+// A coach's plain name also shows titles filed under his own Legacy tags
+// ("wonks l", "wonks l2"...): Troy, 2026-12-17 -- Wonks won the 2022 ACC
+// with Virginia, now his Legacy team, and the title should sit beside
+// "Wonks" too. The tagged name keeps it as well. Interim tags (int#) don't
+// carry titles across. Only "wonks l" is tagged in coachTrophiesHistorical
+// as of today.
+const legacyTrophiesFor = (allTrophies, name) => {
+  const all = allTrophies || {};
+  const key = (name || "").toLowerCase().trim();
+  const own = all[key] || [];
+  if (!key || /\s(l|int)\d*$/.test(key)) return own;
+  const extra = [];
+  Object.keys(all).forEach((k) => {
+    if (k !== key && k.replace(/\s+l\d*$/, "") === key) extra.push(...(all[k] || []));
+  });
+  const seen = new Set(own.map((t) => `${t.award}|${t.league}|${t.year}`));
+  return own.concat(extra.filter((t) => !seen.has(`${t.award}|${t.league}|${t.year}`)));
+};
+
 function TrophyBadges({ name, size = 14, trophies: allTrophies }) {
-  const trophies = (allTrophies || {})[(name || "").toLowerCase()] || [];
+  const trophies = legacyTrophiesFor(allTrophies, name);
   const losses = RELEGATION_LOSSES_BY_COACH[shameKeyFor(name)] || [];
   if (!trophies.length && !losses.length) return null;
   return (
