@@ -13124,6 +13124,10 @@ export default function App() {
   // X Points effect below for why this is a ref and not the effect's own
   // `cancelled` flag.
   const xPointsSweepInFlightRef = useRef(false);
+  // First-snapshot flags for the other two inputs to Promotion Score, so the
+  // auto-hire timer never ranks applicants on half-loaded data (#55).
+  const [streakBonusesLoaded, setStreakBonusesLoaded] = useState(false);
+  const [manualPenaltiesLoaded, setManualPenaltiesLoaded] = useState(false);
   const [manualPenalties, setManualPenalties] = useState([]);
   // The permanent, locked Season CP record for completed tier/years — see
   // storage.js's seasonCPFinal comment. Empty until the Admin "Lock Final
@@ -13639,12 +13643,23 @@ export default function App() {
       const cacheKey = `${tierKeyArg}_${year}_${week}`;
       if (weeklyResultsCacheRef.current[cacheKey]) return weeklyResultsCacheRef.current[cacheKey];
 
-      const isCompleted = year < CURRENT_SEASON || (year === CURRENT_SEASON && nflState && week < nflState.week);
+      // 2026-12-17 (#54): a week is only "settled" -- safe to store and trust
+      // permanently -- once it is two weeks old. Sleeper applies stat
+      // corrections for days after a week ends, and Sleeper's own W-L
+      // follows them; a week saved the Tuesday after had 4 game winners and
+      // 8 league high/low awards flipped by later corrections (one put Yale
+      // in Brown's Ivy playoff seed). Troy's rule: Sleeper's corrected
+      // scores count. Until settled, a finished week is fetched fresh from
+      // Sleeper and never written. Stored current-season docs are trusted
+      // only if they carry `settled: true`; any older 2026 doc is re-fetched
+      // once and re-saved with the flag (self-healing -- no console
+      // cleanup). Past seasons are untouched.
+      const isSettled = year < CURRENT_SEASON || (year === CURRENT_SEASON && nflState && week <= nflState.week - 2);
 
-      if (isCompleted) {
+      if (isSettled) {
         try {
           const stored = await getWeeklyResult(tierKeyArg, year, week);
-          if (stored) {
+          if (stored && (year < CURRENT_SEASON || stored.settled === true)) {
             setWeeklyResultsCache((c) => ({ ...c, [cacheKey]: stored }));
             return stored;
           }
@@ -13672,7 +13687,7 @@ export default function App() {
         if (year === CURRENT_SEASON) detect300(pairs, tierKeyArg, year, week);
         const result = { tierKey: tierKeyArg, year, week, pairs };
         setWeeklyResultsCache((c) => ({ ...c, [cacheKey]: result }));
-        if (isCompleted) setWeeklyResult(tierKeyArg, year, week, result).catch(() => {});
+        if (isSettled) setWeeklyResult(tierKeyArg, year, week, year === CURRENT_SEASON ? { ...result, settled: true } : result).catch(() => {});
         return result;
       } catch (e) {
         return null;
@@ -13935,7 +13950,11 @@ export default function App() {
     // undefined while auth is still restoring and null when signed out —
     // both skip, and it's in the deps so the sweep starts once auth lands.
     if (!currentUser) return;
-    const throughWeek = nflState.week - 1;
+    // Settled weeks only (2026-12-17, #54): this sweep only ever writes, so a
+    // bonus paid on a pre-correction result can't be taken back later. Same
+    // two-week rule as getWeeklyResultCached's `isSettled`.
+    const throughWeek = nflState.week - 2;
+    if (throughWeek < 1) return;
     let cancelled = false;
     (async () => {
       for (const [tierKey, leagueId] of Object.entries(leagueMap)) {
@@ -14369,13 +14388,10 @@ export default function App() {
     const unsubClub4000 = watchClub4000Live((entries) => setClub4000Live(entries));
     const unsubClub4000Historical = watchClub4000Historical((entries) => setClub4000Historical(entries));
     const unsubCoachTrophiesHistorical = watchCoachTrophiesHistorical((obj) => setCoachTrophiesHistorical(obj));
-    const unsubStreakBonuses = watchStreakBonusesLive((entries) => setStreakBonusesLive(entries));
-    const unsubXPoints = watchXPointsLive((entries) => {
-      setXPointsLive(entries);
-      setXPointsLoaded(true);
+    const unsubManualPenalties = watchManualPenalties((entries) => {
+      setManualPenalties(entries);
+      setManualPenaltiesLoaded(true);
     });
-    const unsubManualPenalties = watchManualPenalties((entries) => setManualPenalties(entries));
-    const unsubSeasonCPFinal = watchSeasonCPFinal((entries) => setSeasonCPFinal(entries));
     const unsubConferenceStrengthHistorical = watchConferenceStrengthHistorical((entries) => setConferenceStrengthHistorical(entries));
     const unsubAvailableTeamsOverrides = watchAvailableTeamsOverrides((entries) => setAvailableTeamsOverrides(entries));
     return () => {
@@ -14386,14 +14402,49 @@ export default function App() {
       unsubClub4000();
       unsubClub4000Historical();
       unsubCoachTrophiesHistorical();
-      unsubStreakBonuses();
-      unsubXPoints();
       unsubManualPenalties();
-      unsubSeasonCPFinal();
       unsubConferenceStrengthHistorical();
       unsubAvailableTeamsOverrides();
     };
   }, []);
+
+  // On-demand subscriptions (2026-12-18, #55). These three collections were
+  // ~5,700 of the ~6,100 Firestore reads every page load cost (each listener
+  // pays one read per doc on its first snapshot), which ran the free 50k/day
+  // quota out by mid-morning. Only these places use them:
+  //   streakBonusesLive + xPointsLive -> Season CP / X Pts (Coaches tab),
+  //     Promotion Score (applicant ranking, auto-hire), the X Points
+  //     auto-sweep, the Season CP lock;
+  //   seasonCPFinal -> the Engine Room comparison table only.
+  // So: X Points load the first time someone opens Coaches or Admin, or
+  // always for a signed-in admin/moderator (applicant lists and the
+  // auto-hire timer can run on any page). Season CP final loads on Admin.
+  // Each latches on for the rest of the visit.
+  const [xPointsWanted, setXPointsWanted] = useState(false);
+  const [seasonCPFinalWanted, setSeasonCPFinalWanted] = useState(false);
+  useEffect(() => {
+    if (!xPointsWanted && (isMod || view === "coaches" || view === "admin")) setXPointsWanted(true);
+    if (!seasonCPFinalWanted && view === "admin") setSeasonCPFinalWanted(true);
+  }, [isMod, view, xPointsWanted, seasonCPFinalWanted]);
+  useEffect(() => {
+    if (!xPointsWanted) return;
+    const unsubStreakBonuses = watchStreakBonusesLive((entries) => {
+      setStreakBonusesLive(entries);
+      setStreakBonusesLoaded(true);
+    });
+    const unsubXPoints = watchXPointsLive((entries) => {
+      setXPointsLive(entries);
+      setXPointsLoaded(true);
+    });
+    return () => {
+      unsubStreakBonuses();
+      unsubXPoints();
+    };
+  }, [xPointsWanted]);
+  useEffect(() => {
+    if (!seasonCPFinalWanted) return;
+    return watchSeasonCPFinal((entries) => setSeasonCPFinal(entries));
+  }, [seasonCPFinalWanted]);
 
   // Account-gated subscriptions, 2026-09-05: chat/applications/hireTimers
   // read rules stayed exactly as they were (isUser()/isMod()) — these would
@@ -15341,6 +15392,9 @@ export default function App() {
   // site until the next morning, the timer fires then, retroactively.
   useEffect(() => {
     if (!isAdmin) return;
+    // Promotion Score needs X Points, streak bonuses and penalties; ranking
+    // before their first snapshots could hire the wrong applicant (#55).
+    if (!xPointsLoaded || !streakBonusesLoaded || !manualPenaltiesLoaded) return;
     let cancelled = false;
     const processDue = async () => {
       const now = Date.now();
@@ -15370,7 +15424,7 @@ export default function App() {
       cancelled = true;
       clearInterval(id);
     };
-  }, [isAdmin, hireTimers, applications]);
+  }, [isAdmin, hireTimers, applications, xPointsLoaded, streakBonusesLoaded, manualPenaltiesLoaded]);
 
   const tier = TIERS.find((t) => t.key === tierKey);
   // The Standings page can look at any season in SEASON_OPTIONS; every other
@@ -17947,7 +18001,10 @@ export default function App() {
               <h2 className="text-3xl uppercase leading-none" style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700 }}>
                 Coaches
               </h2>
-              <span className="text-xs uppercase tracking-widest" style={{ color: C.slate }}>{allCoachesTable.length} on file</span>
+              <span className="text-xs uppercase tracking-widest" style={{ color: C.slate }}>
+                {!(xPointsLoaded && streakBonusesLoaded) ? "Loading X Points… · " : ""}
+                {allCoachesTable.length} on file
+              </span>
             </div>
             <p className="text-sm mb-4" style={{ color: C.slate }}>
               Every coach with career data on file, resolved to their current team. Coaching points are earned by team
