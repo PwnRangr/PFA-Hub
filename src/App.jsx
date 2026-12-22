@@ -11259,19 +11259,42 @@ function buildUSFLXFLLive(tierKey, bracket) {
 // points series (usflXflPlaceSection's `series` field) -- a different data
 // shape (GSeries, cumulative totals across 3 weeks), deliberately NOT
 // wired here, same as the unscored live version -- still its own open item.
-function resolveUsflXflLiveBracket(cfg, seeds, scores) {
-  const bySeed = (n) => {
-    const row = seeds[n - 1];
-    return row ? { rosterId: row.rosterId, team: r3ShortName(row.team, cfg.colors, cfg.aliases) } : null;
-  };
+// Quarterfinal pairings that were played differently from the seed-based
+// bracket because of a matchup set wrongly in Sleeper -- the bracket follows
+// the games actually played. By roster id, per season and tier:
+// { byeBot: [a, b], byeBotR: [a, b] } replaces the 4v5 and 3v6 week-15 games.
+// Applied only if those four rosters are exactly seeds 3-6 (otherwise
+// ignored with a warning), so a later reseed can never swap the wrong teams.
+const QUARTERFINAL_OVERRIDES = {
+  // Troy, 2026-12-21: XFL week 15 was set in Sleeper as DC Defenders v Las
+  // Vegas Outlaws and Brooklyn Bolts v Dallas Renegades, instead of seed
+  // 4 Brooklyn v 5 DC and 3 Las Vegas v 6 Dallas.
+  2026: { XFL: { byeBot: [12, 2], byeBotR: [10, 7] } }, // Brooklyn v Dallas, Las Vegas v DC
+};
+
+function resolveUsflXflLiveBracket(cfg, seeds, scores, qfOverride) {
+  const toRef = (row) => (row ? { rosterId: row.rosterId, team: r3ShortName(row.team, cfg.colors, cfg.aliases) } : null);
+  const bySeed = (n) => toRef(seeds[n - 1]);
+  let bot = [bySeed(4), bySeed(5)], botR = [bySeed(3), bySeed(6)];
+  if (qfOverride && qfOverride.byeBot && qfOverride.byeBotR) {
+    const want = [...qfOverride.byeBot, ...qfOverride.byeBotR].map(String).sort().join();
+    const have = [3, 4, 5, 6].map((n) => String((seeds[n - 1] || {}).rosterId)).sort().join();
+    const byId = (id) => toRef(seeds.find((r) => String(r.rosterId) === String(id)));
+    if (want === have) {
+      bot = qfOverride.byeBot.map(byId);
+      botR = qfOverride.byeBotR.map(byId);
+    } else {
+      console.warn("Quarterfinal override ignored: its teams aren't seeds 3-6", qfOverride);
+    }
+  }
   const games = {};
   games.playInLeft = tourneyPlay(bySeed(8), bySeed(9), 14, scores, false);
   games.playInRight = tourneyPlay(bySeed(7), bySeed(10), 14, scores, false);
   const plw = (g) => (games[g] || {}).winner || null;
   games.byeTop = tourneyPlay(bySeed(1), plw("playInLeft"), 15, scores, false);
-  games.byeBot = tourneyPlay(bySeed(4), bySeed(5), 15, scores, false);
+  games.byeBot = tourneyPlay(bot[0], bot[1], 15, scores, false);
   games.byeTopR = tourneyPlay(bySeed(2), plw("playInRight"), 15, scores, false);
-  games.byeBotR = tourneyPlay(bySeed(3), bySeed(6), 15, scores, false);
+  games.byeBotR = tourneyPlay(botR[0], botR[1], 15, scores, false);
   const w = (g) => (games[g] || {}).winner || null;
   const l = (g) => (games[g] || {}).loser || null;
   games.semiLeft = tourneyPlay(w("byeTop"), w("byeBot"), 16, scores, false);
@@ -11352,8 +11375,8 @@ function usflXflSeriesFields(series) {
   };
 }
 
-function usflXflLiveScoredHalf(cfg, seeds, scores, half) {
-  const games = resolveUsflXflLiveBracket(cfg, seeds, scores);
+function usflXflLiveScoredHalf(cfg, seeds, scores, half, qfOverride) {
+  const games = resolveUsflXflLiveBracket(cfg, seeds, scores, qfOverride);
   const series = resolveUsflXflSeries(games.playInLeft.loser, games.playInRight.loser, scores);
   const { ninthBoxes, ninthSeries, ninthWinner } = usflXflSeriesFields(series);
   const o = {
@@ -11388,7 +11411,7 @@ function buildUSFLXFLLiveScored(tierKey, bracket, scores) {
   const cfg = USFLXFL_LIVE[tierKey];
   if (!cfg || !bracket || !scores || !bracket.seeds || !bracket.seeds.length) return null;
   return {
-    playoffs: usflXflLiveScoredHalf(cfg, bracket.seeds, scores, "playoffs"),
+    playoffs: usflXflLiveScoredHalf(cfg, bracket.seeds, scores, "playoffs", bracket.quarterfinalOverride),
     consolation: usflXflLiveScoredHalf(cfg, bracket.consolation || [], scores, "consolation"),
   };
 }
@@ -13815,9 +13838,10 @@ export default function App() {
       const resultsByRoster = {}; // rosterId -> ordered ["W"|"L"|"T", ...]
       const nameByRoster = {}; // rosterId -> {coach, team}, from the latest week seen
 
+      let complete = true; // false if a week couldn't be read (#56: the marker must not advance)
       for (let week = 1; week <= throughWeek; week++) {
         const stored = await getWeeklyResultCached(tierKeyArg, leagueId, year, week);
-        if (!stored || !stored.pairs || !stored.pairs.length) break; // week not played / fetch failed — stop, don't let a gap silently corrupt every later streak length
+        if (!stored || !stored.pairs || !stored.pairs.length) { complete = false; break; } // week not played / fetch failed — stop, don't let a gap silently corrupt every later streak length // week not played / fetch failed — stop, don't let a gap silently corrupt every later streak length
         stored.pairs.forEach(({ a, b }) => {
           [a, b].forEach((s) => {
             if (s.rosterId == null) return;
@@ -13855,6 +13879,7 @@ export default function App() {
         });
       });
       await Promise.all(writes);
+      return complete;
     },
     [getWeeklyResultCached]
   );
@@ -13956,14 +13981,34 @@ export default function App() {
     const throughWeek = nflState.week - 2;
     if (throughWeek < 1) return;
     let cancelled = false;
+    // Once per settled week, not every signed-in load (2026-12-18, #56). The
+    // sweep re-wrote every 2026 streak doc (~570) on each signed-in visit,
+    // and each identical re-write also charged every open Coaches-tab
+    // listener a read per doc. The marker shares xPointsProcessed (rule:
+    // any doc id, isUser() create/update) under its own id. Settled weeks
+    // don't change (#54), so a finished sweep never needs repeating; the
+    // marker only moves when every tier succeeded.
+    const markerId = `streaks-${CURRENT_SEASON}`;
     (async () => {
+      let done = 0;
+      try {
+        done = await getXPointsProcessedWeek(markerId);
+      } catch (e) {}
+      if (cancelled || done >= throughWeek) return;
+      let allOk = true;
       for (const [tierKey, leagueId] of Object.entries(leagueMap)) {
         if (cancelled) return;
         try {
-          await sweepStreakBonuses(tierKey, leagueId, CURRENT_SEASON, throughWeek);
+          if ((await sweepStreakBonuses(tierKey, leagueId, CURRENT_SEASON, throughWeek)) !== true) allOk = false;
         } catch (e) {
+          allOk = false;
           console.error(`Streak bonus sweep failed for ${tierKey}`, e);
         }
+      }
+      if (!cancelled && allOk && Object.keys(leagueMap).length) {
+        try {
+          await setXPointsProcessedWeek(markerId, throughWeek);
+        } catch (e) {}
       }
     })();
     return () => {
@@ -14426,21 +14471,28 @@ export default function App() {
     if (!xPointsWanted && (isMod || view === "coaches" || view === "admin")) setXPointsWanted(true);
     if (!seasonCPFinalWanted && view === "admin") setSeasonCPFinalWanted(true);
   }, [isMod, view, xPointsWanted, seasonCPFinalWanted]);
+  // Season scope (2026-12-18): everything a non-admin sees (Coaches tab,
+  // Promotion Score) reads only CURRENT_SEASON keys, so they listen to this
+  // season's docs only (~1,070 of ~5,200). Admins get every season -- the
+  // Season CP lock reads past years. Signing in as admin mid-visit
+  // re-subscribes with the wider scope.
+  const xPointsYearScope = isAdmin ? null : CURRENT_SEASON;
   useEffect(() => {
     if (!xPointsWanted) return;
+    const year = xPointsYearScope == null ? undefined : xPointsYearScope;
     const unsubStreakBonuses = watchStreakBonusesLive((entries) => {
       setStreakBonusesLive(entries);
       setStreakBonusesLoaded(true);
-    });
+    }, year);
     const unsubXPoints = watchXPointsLive((entries) => {
       setXPointsLive(entries);
       setXPointsLoaded(true);
-    });
+    }, year);
     return () => {
       unsubStreakBonuses();
       unsubXPoints();
     };
-  }, [xPointsWanted]);
+  }, [xPointsWanted, xPointsYearScope]);
   useEffect(() => {
     if (!seasonCPFinalWanted) return;
     return watchSeasonCPFinal((entries) => setSeasonCPFinal(entries));
@@ -15225,6 +15277,7 @@ export default function App() {
         format,
         seeds: [...winnersSeeded, ...wildcards], // index 0-9 = seed 1-10
         consolation,
+        quarterfinalOverride: (QUARTERFINAL_OVERRIDES[seasonArg] || {})[tKey] || null,
       };
     }
 
