@@ -787,7 +787,30 @@ const SHEET_TIER_ALIASES = { BIG10: "TEN", BIG12: "BIG XII", "Sun Belt": "SUN" }
 // also carry a contract-year status, which is a correlation, not the signal
 // itself. Same naming convention CAREER_STATS already uses for its own
 // "name int" keys, just without the trailing digits there.
+// Coaches-tab row colours, matching Troy's spreadsheet (2026-12-24): interim
+// yellow, Legacy purple. Fixed, not part of the rotating accent theme.
+const SEAT_STYLES = {
+  int: { label: "Interim", color: "#F5D547", row: "rgba(245,213,71,0.13)" },
+  l: { label: "Legacy", color: "#B79CF2", row: "rgba(150,110,235,0.20)" },
+};
 const isInterimTag = (coachName) => /\bint\d*$/i.test((coachName || "").trim());
+const isLegacySeat = (coachName, status) => /\sl\d*$/i.test((coachName || "").trim()) || /^legacy/i.test(status || "");
+// The sheet's "PLAYOFF contract" status: keeps the team only by making the playoffs.
+const isPlayoffContract = (status) => /playoff\s*contract/i.test(status || "");
+// "2027 contract" during 2026 = the coach is staying on next year (Troy,
+// 2026-12-24). This year's "2026 contract" is the one-year deal, not that.
+const isSignedForNextSeason = (status) => {
+  const m = /\b(20\d\d)\s*contract/i.exec(status || "");
+  return Boolean(m) && Number(m[1]) > CURRENT_SEASON;
+};
+// Roster ids in the championship half of a computeBracket result, or null if
+// there's no bracket to judge by yet.
+const playoffFieldOf = (bracket) => {
+  if (!bracket) return null;
+  const g = bracket.playoffGroup;
+  const seeds = bracket.playoffSeeds || bracket.seeds || (g && [...(g.east || []), ...(g.west || [])]);
+  return seeds && seeds.length ? new Set(seeds.map((t) => t.rosterId)) : null;
+};
 
 function parseSheetLookups(csvText) {
   const rows = parseCSVRows(csvText);
@@ -836,6 +859,11 @@ function parseSheetLookups(csvText) {
   return { tagByRosterKey, rosterLinkByTeamName, liveStatsByName, teamNameByRosterKey, statusByRosterKey };
 }
 
+// Tagged names are separate coaches (Troy, 2026-12-24): an interim with a
+// history here is a parallel career (PwnRangr int2 is the PwnRangr who stayed
+// in the XFL); an interim with none is a one-year deal, so leave it out.
+// Legacy seats are kept whatever they finish.
+//
 // Career stats from the Admin tab (columns AM:BA), keyed by coach name
 // (lowercased). Each name maps to an ARRAY — coaches who've held more than
 // one team over their career (across the leagues currently tracked) get a
@@ -887,7 +915,7 @@ const CAREER_STATS = {
   "broncozzz": [{ "tierKey": "BIG XII", "team": "Kansas JAYhawks", "stats": { "Career CP": "447.59", "Career Avg CP": "111.90", "Record": "27-41", "Win %": "39.7%", "Total Points": "13170.75", "Avg Pts / Season": "188.13", "Alliance High Score": "0", "Alliance Low Score": "2", "League High Score": "1", "League Low Score": "2", "Best Manager": "-4", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "butterfield": [{ "tierKey": "BIG XII", "team": "Cincinnati Bearcats", "stats": { "Career CP": "255.77", "Career Avg CP": "63.94", "Record": "19-15", "Win %": "55.9%", "Total Points": "6946.45", "Avg Pts / Season": "198.26", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "2", "League Low Score": "1", "Best Manager": "0", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1" } }],
   "calvins22": [{ "tierKey": "NFL", "team": "Arizona Cardinals", "stats": { "Career CP": "869.74", "Career Avg CP": "217.44", "Record": "41-27", "Win %": "60.3%", "Total Points": "12775.20", "Avg Pts / Season": "183.12", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "4", "League Low Score": "0", "Best Manager": "0", "Conference Wins": "0", "Division Wins": "1", "Playoff Wins": "0" } }],
-  "donotatme int1": [{ "tierKey": "TEN", "team": "Illinois Fighting Illini", "stats": { "Career CP": "92.24", "Career Avg CP": "23.06", "Record": "16-20", "Win %": "44.4%", "Total Points": "6849.75", "Avg Pts / Season": "182.85", "Alliance High Score": "0", "Alliance Low Score": "4", "League High Score": "1", "League Low Score": "4", "Best Manager": "-7", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
+  "donotatme int1": [{ "tierKey": "TEN", "team": "Illinois Fighting Illini", "stats": { "Career CP": "92.24", "Career Avg CP": "23.06", "Record": "15-19", "Win %": "44.1%", "Total Points": "6386.05", "Avg Pts / Season": "182.85", "Alliance High Score": "0", "Alliance Low Score": "4", "League High Score": "1", "League Low Score": "4", "Best Manager": "-7", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "catinthehat2": [{ "tierKey": "XFL", "team": "Brooklyn Bolts", "stats": { "Career CP": "588.41", "Career Avg CP": "147.10", "Record": "37-31", "Win %": "54.4%", "Total Points": "13800.65", "Avg Pts / Season": "197.37", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "1", "League Low Score": "1", "Best Manager": "3", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "chrisevans": [{ "tierKey": "IVY", "team": "MIT Engineers", "stats": { "Career CP": "385.16", "Career Avg CP": "96.29", "Record": "28-40", "Win %": "41.2%", "Total Points": "13834.20", "Avg Pts / Season": "197.92", "Alliance High Score": "0", "Alliance Low Score": "2", "League High Score": "1", "League Low Score": "2", "Best Manager": "-2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "chuckiv": [{ "tierKey": "NFL", "team": "Dallas Cowboys", "stats": { "Career CP": "821.05", "Career Avg CP": "205.26", "Record": "39-29", "Win %": "57.4%", "Total Points": "11403.20", "Avg Pts / Season": "162.95", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "0", "League Low Score": "0", "Best Manager": "3", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "3" } }],
@@ -902,11 +930,10 @@ const CAREER_STATS = {
   "cozzin": [{ "tierKey": "SOCO", "team": "Tenn Tech Eagles", "stats": { "Career CP": "273.98", "Career Avg CP": "68.50", "Record": "21-30", "Win %": "41.2%", "Total Points": "9456.40", "Avg Pts / Season": "178.78", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "1", "League Low Score": "0", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1" } }],
   "crb2121": [{ "tierKey": "SUN", "team": "South Alabama Jaguars", "stats": { "Career CP": "283.44", "Career Avg CP": "70.86", "Record": "21-13", "Win %": "61.8%", "Total Points": "7521.25", "Avg Pts / Season": "214.83", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "3", "League Low Score": "0", "Best Manager": "4", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "cre8t1v3": [{ "tierKey": "XFL", "team": "Los Angeles Wildcats", "stats": { "Career CP": "604.49", "Career Avg CP": "151.12", "Record": "34-32", "Win %": "51.5%", "Total Points": "13575.49", "Avg Pts / Season": "202.67", "Alliance High Score": "0", "Alliance Low Score": "3", "League High Score": "7", "League Low Score": "3", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "2" } }],
-  "cre8t1v3 int": [{ "tierKey": "BIG XII", "team": "North Colorado Bears", "stats": { "Career CP": "604.49", "Career Avg CP": "151.12", "Record": "34-32", "Win %": "51.5%", "Total Points": "13575.49", "Avg Pts / Season": "202.67", "Alliance High Score": "0", "Alliance Low Score": "3", "League High Score": "7", "League Low Score": "3", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "2" } }],
   "cspeese22": [{ "tierKey": "NFL", "team": "Carolina Panthers", "stats": { "Career CP": "421.61", "Career Avg CP": "105.40", "Record": "27-24", "Win %": "52.9%", "Total Points": "11191.20", "Avg Pts / Season": "211.12", "Alliance High Score": "1", "Alliance Low Score": "5", "League High Score": "7", "League Low Score": "5", "Best Manager": "6", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "2" } }],
   "curlyz28": [{ "tierKey": "USFL", "team": "Philadelphia Stars", "stats": { "Career CP": "782.99", "Career Avg CP": "195.75", "Record": "37-31", "Win %": "54.4%", "Total Points": "13709.05", "Avg Pts / Season": "195.90", "Alliance High Score": "0", "Alliance Low Score": "2", "League High Score": "1", "League Low Score": "2", "Best Manager": "-2", "Conference Wins": "1", "Division Wins": "1", "Playoff Wins": "2" } }],
   "dabouse": [{ "tierKey": "IVY", "team": "Princeton Tigers", "stats": { "Career CP": "92.71", "Career Avg CP": "23.18", "Record": "7-10", "Win %": "41.2%", "Total Points": "3200.40", "Avg Pts / Season": "88.90", "Alliance High Score": "0", "Alliance Low Score": "4", "League High Score": "0", "League Low Score": "4", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
-  "davidsstone": [{ "tierKey": "FLHS", "team": "Deerfield Beach Bucks", "stats": { "Career CP": "412.84", "Career Avg CP": "103.21", "Record": "33-37", "Win %": "47.1%", "Total Points": "13025.55", "Avg Pts / Season": "181.96", "Alliance High Score": "0", "Alliance Low Score": "3", "League High Score": "0", "League Low Score": "3", "Best Manager": "-5", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1" } }],
+  "davidsstone": [{ "tierKey": "FLHS", "team": "Deerfield Beach Bucks", "stats": { "Career CP": "412.84", "Career Avg CP": "103.21", "Record": "33-35", "Win %": "48.5%", "Total Points": "12706.60", "Avg Pts / Season": "181.96", "Alliance High Score": "0", "Alliance Low Score": "3", "League High Score": "0", "League Low Score": "3", "Best Manager": "-5", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1" } }],
   "daniel7696": [{ "tierKey": "IVY", "team": "Fordham Rams", "stats": { "Career CP": "240.45", "Career Avg CP": "60.11", "Record": "22-34", "Win %": "39.3%", "Total Points": "12329.00", "Avg Pts / Season": "176.55", "Alliance High Score": "1", "Alliance Low Score": "28", "League High Score": "17", "League Low Score": "28", "Best Manager": "-5", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "db091391": [{ "tierKey": "SEC", "team": "Vanderbilt Commodores", "stats": { "Career CP": "668.02", "Career Avg CP": "167.00", "Record": "37-31", "Win %": "54.4%", "Total Points": "14621.55", "Avg Pts / Season": "209.07", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "3", "League Low Score": "1", "Best Manager": "1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "4" } }],
   "dbgiants": [{ "tierKey": "SOCO", "team": "Murray State Racers", "stats": { "Career CP": "188.03", "Career Avg CP": "47.01", "Record": "22-29", "Win %": "43.1%", "Total Points": "9395.45", "Avg Pts / Season": "177.76", "Alliance High Score": "0", "Alliance Low Score": "5", "League High Score": "0", "League Low Score": "5", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
@@ -920,22 +947,14 @@ const CAREER_STATS = {
   "pwnrangr int6": [{"tierKey": "TEN", "team": "Indiana Hoosiers", "stats": {"Career CP": "302.75", "Career Avg CP": "75.69", "Record": "20-14", "Win %": "58.8%", "Total Points": "7109.60", "Avg Pts / Season": "203.20", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "3", "League Low Score": "0", "Best Manager": "2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
   "pwnrangr": [{"tierKey": "NFL", "team": "New Orleans Saints", "stats": {"Career CP": "675.00", "Career Avg CP": "168.75", "Record": "37-31", "Win %": "54.4%", "Total Points": "11964.85", "Avg Pts / Season": "171.33", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "0", "League Low Score": "1", "Best Manager": "1", "Conference Wins": "0", "Division Wins": "2", "Playoff Wins": "1"}}],
   "pwnrangr int2": [{"tierKey": "XFL", "team": "Seattle Dragons", "stats": {"Career CP": "650.44", "Career Avg CP": "162.61", "Record": "36-32", "Win %": "52.9%", "Total Points": "12855.10", "Avg Pts / Season": "184.04", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "0", "League Low Score": "1", "Best Manager": "1", "Conference Wins": "1", "Division Wins": "1", "Playoff Wins": "0"}}],
-  "pwnrangr int4": [{"tierKey": "BIG XII", "team": "TCU Horned Frogs", "stats": {"Career CP": "523.45", "Career Avg CP": "130.86", "Record": "36-32", "Win %": "52.9%", "Total Points": "13543.85", "Avg Pts / Season": "194.04", "Alliance High Score": "1", "Alliance Low Score": "5", "League High Score": "2", "League Low Score": "5", "Best Manager": "-9", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "3"}}],
-  "pwnrangr int7": [{"tierKey": "SUN", "team": "Marshall Thundering Herd", "stats": {"Career CP": "56.05", "Career Avg CP": "14.01", "Record": "8-26", "Win %": "23.5%", "Total Points": "5601.74", "Avg Pts / Season": "160.08", "Alliance High Score": "0", "Alliance Low Score": "8", "League High Score": "0", "League Low Score": "8", "Best Manager": "2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
-  "pwnrangr int": [{"tierKey": "USFL", "team": "Oakland Invaders", "stats": {"Career CP": "0.00", "Career Avg CP": "0.00", "Record": "7-10", "Win %": "41.2%", "Total Points": "3467.15", "Avg Pts / Season": "96.31", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "2", "League Low Score": "1", "Best Manager": "1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
-  "pwnrangr int8": [{"tierKey": "SOCO", "team": "VMI Keydets", "stats": {"Career CP": "182.33", "Career Avg CP": "45.58", "Record": "16-18", "Win %": "47.1%", "Total Points": "6624.60", "Avg Pts / Season": "189.62", "Alliance High Score": "1", "Alliance Low Score": "6", "League High Score": "2", "League Low Score": "6", "Best Manager": "-2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
   "pwnrangr l1": [{"tierKey": "FLHS", "team": "Miami Beach Hi Tides", "stats": {"Career CP": "649.97", "Career Avg CP": "162.49", "Record": "46-22", "Win %": "67.6%", "Total Points": "15579.45", "Avg Pts / Season": "222.65", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "10", "League Low Score": "0", "Best Manager": "2", "Conference Wins": "1", "Division Wins": "1", "Playoff Wins": "5"}}],
   "pwnrangr int3": [{"tierKey": "SEC", "team": "Kentucky Wildcats", "stats": {"Career CP": "605.08", "Career Avg CP": "151.27", "Record": "33-18", "Win %": "64.7%", "Total Points": "11449.15", "Avg Pts / Season": "216.01", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "3", "League Low Score": "0", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "3"}}],
-  "pwnrangr int9": [{"tierKey": "SWAC", "team": "Alcorn State Braves", "stats": {"Career CP": "217.06", "Career Avg CP": "54.27", "Record": "20-31", "Win %": "39.2%", "Total Points": "9144.95", "Avg Pts / Season": "172.37", "Alliance High Score": "0", "Alliance Low Score": "7", "League High Score": "0", "League Low Score": "7", "Best Manager": "-4", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
   "pwnrangr l2": [{"tierKey": "IVY", "team": "Harvard Crimson", "stats": {"Career CP": "60.54", "Career Avg CP": "15.13", "Record": "7-10", "Win %": "41.2%", "Total Points": "3625.95", "Avg Pts / Season": "100.72", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "1", "League Low Score": "0", "Best Manager": "-2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
   "rifelife520 int1": [{"tierKey": "ACC", "team": "NC State Wolfpack", "stats": {"Career CP": "2.26", "Career Avg CP": "1.13", "Record": "4-13", "Win %": "23.5%", "Total Points": "2839.35", "Avg Pts / Season": "78.87", "Alliance High Score": "0", "Alliance Low Score": "3", "League High Score": "0", "League Low Score": "3", "Best Manager": "-5", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
   "rifelife520 int2": [{"tierKey": "SEC", "team": "Oklahoma Sooners \ud83c\udfc6", "stats": {"Career CP": "818.44", "Career Avg CP": "204.61", "Record": "46-22", "Win %": "67.6%", "Total Points": "15533.85", "Avg Pts / Season": "221.87", "Alliance High Score": "2", "Alliance Low Score": "0", "League High Score": "10", "League Low Score": "0", "Best Manager": "3", "Conference Wins": "1", "Division Wins": "1", "Playoff Wins": "3"}}],
-  "rifelife520 int4": [{"tierKey": "USFL", "team": "Oklahoma Outlaws", "stats": {"Career CP": "0.00", "Career Avg CP": "\u2014", "Record": "0-0", "Win %": "\u2014", "Total Points": "0.00", "Avg Pts / Season": "\u2014", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "0", "League Low Score": "0", "Best Manager": "0", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
-  "rifelife520 int3": [{"tierKey": "XFL", "team": "Los Angeles Xtreme", "stats": {"Career CP": "0.00", "Career Avg CP": "\u2014", "Record": "0-0", "Win %": "\u2014", "Total Points": "0.00", "Avg Pts / Season": "\u2014", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "0", "League Low Score": "0", "Best Manager": "0", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
   "rifelife520 l2": [{"tierKey": "SUN", "team": "App State Mountaineers", "stats": {"Career CP": "330.25", "Career Avg CP": "82.56", "Record": "23-11", "Win %": "67.6%", "Total Points": "7901.05", "Avg Pts / Season": "225.88", "Alliance High Score": "1", "Alliance Low Score": "1", "League High Score": "4", "League Low Score": "1", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1"}}],
   "rifelife520 l1": [{"tierKey": "IVY", "team": "Colgate Raiders", "stats": {"Career CP": "330.85", "Career Avg CP": "82.71", "Record": "25-9", "Win %": "73.5%", "Total Points": "7867.15", "Avg Pts / Season": "224.82", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "2", "League Low Score": "0", "Best Manager": "2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "2"}}],
   "zero00": [{ "tierKey": "NFL", "team": "Philadelphia Eagles", "stats": { "Career CP": "764.92", "Career Avg CP": "191.23", "Record": "32-36", "Win %": "47.1%", "Total Points": "12888.95", "Avg Pts / Season": "184.64", "Alliance High Score": "0", "Alliance Low Score": "3", "League High Score": "4", "League Low Score": "3", "Best Manager": "3", "Conference Wins": "1", "Division Wins": "2", "Playoff Wins": "3" } }],
-  "zero00 int": [{"tierKey": "XFL", "team": "New York Guardians", "stats": {"Career CP": "381.33", "Career Avg CP": "95.33", "Record": "24-44", "Win %": "35.3%", "Total Points": "12702.25", "Avg Pts / Season": "181.77", "Alliance High Score": "0", "Alliance Low Score": "4", "League High Score": "0", "League Low Score": "4", "Best Manager": "1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
   "zero00 int3": [{"tierKey": "SEC", "team": "Ole Miss Rebels", "stats": {"Career CP": "550.57", "Career Avg CP": "137.64", "Record": "29-5", "Win %": "85.3%", "Total Points": "7925.50", "Avg Pts / Season": "226.82", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "6", "League Low Score": "0", "Best Manager": "1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "5"}}],
   "zero00 l": [{"tierKey": "ACC", "team": "GeorgiaTech YellowJackets", "stats": {"Career CP": "311.24", "Career Avg CP": "77.81", "Record": "14-20", "Win %": "41.2%", "Total Points": "7202.05", "Avg Pts / Season": "206.21", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "1", "League Low Score": "1", "Best Manager": "1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "3"}}],
   "djmooremvp": [{ "tierKey": "GLIAC", "team": "Purdue NW Pride", "stats": { "Career CP": "257.08", "Career Avg CP": "64.27", "Record": "19-32", "Win %": "37.3%", "Total Points": "9621.60", "Avg Pts / Season": "181.42", "Alliance High Score": "0", "Alliance Low Score": "8", "League High Score": "1", "League Low Score": "8", "Best Manager": "5", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1" } }],
@@ -962,7 +981,6 @@ const CAREER_STATS = {
   "garcia925": [{ "tierKey": "IVY", "team": "Lehigh Mountain Hawks", "stats": { "Career CP": "513.09", "Career Avg CP": "128.27", "Record": "39-29", "Win %": "57.4%", "Total Points": "14901.05", "Avg Pts / Season": "213.14", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "6", "League Low Score": "0", "Best Manager": "0", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1" } }],
   "garmstrong2002": [{ "tierKey": "SEC", "team": "Tennessee Volunteers", "stats": { "Career CP": "528.49", "Career Avg CP": "132.12", "Record": "29-39", "Win %": "42.6%", "Total Points": "12881.85", "Avg Pts / Season": "193.85", "Alliance High Score": "0", "Alliance Low Score": "4", "League High Score": "1", "League Low Score": "4", "Best Manager": "2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "garrettbff": [{ "tierKey": "XFL", "team": "Atlanta Legends", "stats": { "Career CP": "434.65", "Career Avg CP": "108.66", "Record": "31-37", "Win %": "45.6%", "Total Points": "12664.95", "Avg Pts / Season": "181.35", "Alliance High Score": "0", "Alliance Low Score": "12", "League High Score": "1", "League Low Score": "12", "Best Manager": "0", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
-  "garrettbff int": [{ "tierKey": "BIG XII", "team": "BYU Cougars", "stats": { "Career CP": "434.65", "Career Avg CP": "108.66", "Record": "31-37", "Win %": "45.6%", "Total Points": "12664.95", "Avg Pts / Season": "181.35", "Alliance High Score": "0", "Alliance Low Score": "12", "League High Score": "1", "League Low Score": "12", "Best Manager": "0", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "gavdjedi": [{ "tierKey": "IVY", "team": "Lafayette Leopards", "stats": { "Career CP": "223.27", "Career Avg CP": "55.82", "Record": "26-42", "Win %": "38.2%", "Total Points": "13151.75", "Avg Pts / Season": "187.97", "Alliance High Score": "0", "Alliance Low Score": "5", "League High Score": "0", "League Low Score": "5", "Best Manager": "2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "germybeast": [{ "tierKey": "USFL", "team": "Boston Breakers", "stats": { "Career CP": "780.91", "Career Avg CP": "195.23", "Record": "39-29", "Win %": "57.4%", "Total Points": "13965.05", "Avg Pts / Season": "199.86", "Alliance High Score": "0", "Alliance Low Score": "17", "League High Score": "20", "League Low Score": "17", "Best Manager": "6", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1" } }],
   "glang727": [{ "tierKey": "SWAC", "team": "Grambling State Tigers", "stats": { "Career CP": "518.22", "Career Avg CP": "129.55", "Record": "36-32", "Win %": "52.9%", "Total Points": "14586.85", "Avg Pts / Season": "208.48", "Alliance High Score": "2", "Alliance Low Score": "0", "League High Score": "1", "League Low Score": "0", "Best Manager": "1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "4" } }],
@@ -1009,7 +1027,7 @@ const CAREER_STATS = {
   "nbowers12": [{ "tierKey": "ACC", "team": "SMU Mustangs", "stats": { "Career CP": "113.25", "Career Avg CP": "28.31", "Record": "10-7", "Win %": "58.8%", "Total Points": "3310.00", "Avg Pts / Season": "91.94", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "0", "League Low Score": "1", "Best Manager": "-2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "newkbomb": [{ "tierKey": "USFL", "team": "Denver Gold", "stats": { "Career CP": "847.02", "Career Avg CP": "211.75", "Record": "46-22", "Win %": "67.6%", "Total Points": "14940.95", "Avg Pts / Season": "213.91", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "1", "League Low Score": "0", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "1", "Playoff Wins": "2" } }],
   "newkbomb l1": [{ "tierKey": "XFL", "team": "Orlando Rage", "stats": { "Career CP": "803.46", "Career Avg CP": "200.86", "Record": "45-23", "Win %": "66.2%", "Total Points": "14759.70", "Avg Pts / Season": "211.39", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "2", "League Low Score": "0", "Best Manager": "-2", "Conference Wins": "1", "Division Wins": "1", "Playoff Wins": "1" } }],
-  "guccijustin": [{ "tierKey": "NFL", "team": "Cincinnati Bengals", "stats": { "Career CP": "778.90", "Career Avg CP": "194.73", "Record": "37-33", "Win %": "52.9%", "Total Points": "11590.49", "Avg Pts / Season": "162.01", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "1", "League Low Score": "0", "Best Manager": "4", "Conference Wins": "1", "Division Wins": "0", "Playoff Wins": "2" } }],
+  "guccijustin": [{ "tierKey": "NFL", "team": "Cincinnati Bengals", "stats": { "Career CP": "778.90", "Career Avg CP": "194.73", "Record": "37-31", "Win %": "54.4%", "Total Points": "11324.50", "Avg Pts / Season": "162.01", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "1", "League Low Score": "0", "Best Manager": "4", "Conference Wins": "1", "Division Wins": "0", "Playoff Wins": "2" } }],
   "oschmini": [{ "tierKey": "NFL", "team": "Seattle Seahawks", "stats": { "Career CP": "625.84", "Career Avg CP": "156.46", "Record": "33-35", "Win %": "48.5%", "Total Points": "10302.05", "Avg Pts / Season": "147.04", "Alliance High Score": "0", "Alliance Low Score": "2", "League High Score": "0", "League Low Score": "2", "Best Manager": "-2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "papared": [{ "tierKey": "TEN", "team": "Utah Utes", "stats": { "Career CP": "285.23", "Career Avg CP": "71.31", "Record": "26-42", "Win %": "38.2%", "Total Points": "12972.35", "Avg Pts / Season": "185.33", "Alliance High Score": "0", "Alliance Low Score": "7", "League High Score": "3", "League Low Score": "7", "Best Manager": "-2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "patty5": [{ "tierKey": "ACC", "team": "Syracuse Orange", "stats": { "Career CP": "147.35", "Career Avg CP": "36.84", "Record": "9-8", "Win %": "52.9%", "Total Points": "3475.60", "Avg Pts / Season": "96.54", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "1", "League Low Score": "1", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1" } }],
@@ -1043,7 +1061,7 @@ const CAREER_STATS = {
   "taunto": [{ "tierKey": "SEC", "team": "Alabama Crimson Tide", "stats": { "Career CP": "41.61", "Career Avg CP": "10.40", "Record": "6-11", "Win %": "35.3%", "Total Points": "3047.30", "Avg Pts / Season": "84.65", "Alliance High Score": "0", "Alliance Low Score": "2", "League High Score": "0", "League Low Score": "2", "Best Manager": "0", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "thebadalec": [{ "tierKey": "ACC", "team": "North Carolina Tar Heels", "stats": { "Career CP": "745.32", "Career Avg CP": "186.33", "Record": "39-29", "Win %": "57.4%", "Total Points": "14931.65", "Avg Pts / Season": "213.37", "Alliance High Score": "0", "Alliance Low Score": "2", "League High Score": "3", "League Low Score": "2", "Best Manager": "0", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "2" } }],
   "thecolburnator01": [{ "tierKey": "TEN", "team": "—", "stats": { "Career CP": "749.05", "Career Avg CP": "187.26", "Record": "—", "Win %": "—", "Total Points": "—", "Avg Pts / Season": "220.34", "Alliance High Score": "1", "Alliance Low Score": "1", "League High Score": "4", "League Low Score": "1", "Best Manager": "3", "Conference Wins": "1", "Division Wins": "1", "Playoff Wins": "6" } }],
-  "theindianman": [{ "tierKey": "FLHS", "team": "Cypress Bay Lightning", "stats": { "Career CP": "1.15", "Career Avg CP": "0.29", "Record": "4-15", "Win %": "21.1%", "Total Points": "3265.45", "Avg Pts / Season": "80.74", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "0", "League Low Score": "1", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
+  "theindianman": [{ "tierKey": "FLHS", "team": "Cypress Bay Lightning", "stats": { "Career CP": "1.15", "Career Avg CP": "0.29", "Record": "4-13", "Win %": "23.5%", "Total Points": "2906.80", "Avg Pts / Season": "80.74", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "0", "League Low Score": "1", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0" } }],
   "thewoat100": [{ "tierKey": "GLIAC", "team": "Wayne State Warriors", "stats": { "Career CP": "621.41", "Career Avg CP": "155.35", "Record": "42-26", "Win %": "61.8%", "Total Points": "14226.75", "Avg Pts / Season": "213.12", "Alliance High Score": "0", "Alliance Low Score": "2", "League High Score": "5", "League Low Score": "2", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1" } }],
   "tobistresenteam": [{ "tierKey": "NFL", "team": "Minnesota Vikings", "stats": { "Career CP": "874.27", "Career Avg CP": "218.57", "Record": "41-27", "Win %": "60.3%", "Total Points": "11699.20", "Avg Pts / Season": "167.44", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "1", "League Low Score": "0", "Best Manager": "0", "Conference Wins": "2", "Division Wins": "1", "Playoff Wins": "3" } }],
   "tomjohnmike": [{ "tierKey": "ACC", "team": "Duke Blue Devils", "stats": { "Career CP": "667.82", "Career Avg CP": "166.96", "Record": "41-27", "Win %": "60.3%", "Total Points": "14980.35", "Avg Pts / Season": "213.86", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "4", "League Low Score": "0", "Best Manager": "0", "Conference Wins": "1", "Division Wins": "0", "Playoff Wins": "2" } }],
@@ -1070,6 +1088,16 @@ const CAREER_STATS = {
   "zcal": [{ "tierKey": "NFL", "team": "Jacksonville Jaguars", "stats": { "Career CP": "654.19", "Career Avg CP": "163.55", "Record": "33-35", "Win %": "48.5%", "Total Points": "11144.19", "Avg Pts / Season": "159.35", "Alliance High Score": "0", "Alliance Low Score": "2", "League High Score": "2", "League Low Score": "2", "Best Manager": "2", "Conference Wins": "0", "Division Wins": "1", "Playoff Wins": "2" } }],
   "ziplocbaggins": [{ "tierKey": "SEC", "team": "LSU Tigers", "stats": { "Career CP": "884.87", "Career Avg CP": "221.22", "Record": "46-22", "Win %": "67.6%", "Total Points": "14605.20", "Avg Pts / Season": "208.94", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "2", "League Low Score": "0", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "7" } }],
   "ziplocbaggins l": [{ "tierKey": "BIG XII", "team": "Baylor Bears", "stats": { "Career CP": "780.47", "Career Avg CP": "195.12", "Record": "46-22", "Win %": "67.6%", "Total Points": "14347.90", "Avg Pts / Season": "205.37", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "2", "League Low Score": "1", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "7" } }],
+  // 2026-12-24 (#65): tagged seats with a history of their own on the Admin
+  // sheet. 2026 is taken back out of W-L and points, as for everyone here.
+  "dirtybyrd30 int22": [{"tierKey": "USFL", "team": "Chicago Blitz", "stats": {"Career CP": "811.22", "Career Avg CP": "202.80", "Record": "50-18", "Win %": "73.5%", "Total Points": "16752.30", "Avg Pts / Season": "239.39", "Alliance High Score": "2", "Alliance Low Score": "4", "League High Score": "12", "League Low Score": "4", "Best Manager": "2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "4"}}],
+  "thecoach92": [{"tierKey": "XFL", "team": "San Francisco Demons", "stats": {"Career CP": "178.68", "Career Avg CP": "44.67", "Record": "15-19", "Win %": "44.1%", "Total Points": "6447.95", "Avg Pts / Season": "184.61", "Alliance High Score": "0", "Alliance Low Score": "7", "League High Score": "1", "League Low Score": "7", "Best Manager": "-4", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1"}}],
+  "butterfield int": [{"tierKey": "SOCO", "team": "Tennessee State Tigers", "stats": {"Career CP": "240.20", "Career Avg CP": "60.05", "Record": "19-15", "Win %": "55.9%", "Total Points": "6908.25", "Avg Pts / Season": "197.20", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "1", "League Low Score": "1", "Best Manager": "3", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
+  "spacebarracecar l1": [{"tierKey": "SOCO", "team": "Citadel Bulldogs", "stats": {"Career CP": "314.57", "Career Avg CP": "78.64", "Record": "21-13", "Win %": "61.8%", "Total Points": "7822.95", "Avg Pts / Season": "224.26", "Alliance High Score": "1", "Alliance Low Score": "0", "League High Score": "8", "League Low Score": "0", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "2"}}],
+  "jamie04 int1": [{"tierKey": "SOCO", "team": "Martin Skyhawks", "stats": {"Career CP": "258.19", "Career Avg CP": "64.55", "Record": "18-16", "Win %": "52.9%", "Total Points": "7330.60", "Avg Pts / Season": "209.47", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "5", "League Low Score": "1", "Best Manager": "1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "3"}}],
+  "folta21 l": [{"tierKey": "SWAC", "team": "SC Bulldogs", "stats": {"Career CP": "220.17", "Career Avg CP": "55.04", "Record": "20-14", "Win %": "58.8%", "Total Points": "7185.25", "Avg Pts / Season": "205.59", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "1", "League Low Score": "1", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
+  "treetwig int1": [{"tierKey": "SWAC", "team": "Pine Bluff Golden Lions", "stats": {"Career CP": "31.12", "Career Avg CP": "7.78", "Record": "5-12", "Win %": "29.4%", "Total Points": "3037.50", "Avg Pts / Season": "168.75", "Alliance High Score": "0", "Alliance Low Score": "3", "League High Score": "0", "League Low Score": "3", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
+  "sammykins l3": [{"tierKey": "FLHS", "team": "Dr. Krop Lightning", "stats": {"Career CP": "198.69", "Career Avg CP": "49.67", "Record": "16-18", "Win %": "47.1%", "Total Points": "6577.35", "Avg Pts / Season": "187.93", "Alliance High Score": "0", "Alliance Low Score": "0", "League High Score": "1", "League Low Score": "0", "Best Manager": "5", "Conference Wins": "0", "Division Wins": "1", "Playoff Wins": "0"}}],
 };
 
 const C = {
@@ -3374,6 +3402,11 @@ const RELEGATION_LOSSES_HISTORICAL = [
   { coach: "Ghostface36", tierKey: "FLHS", year: 2022, team: "Stoneman Douglas" },
 ];
 const shameKeyFor = (name) => (name || "").trim().replace(/\s+(?:int\d*|l\d*)$/i, "").toLowerCase();
+const shameTagOf = (name) => ((name || "").trim().toLowerCase().match(/\s(l|int)\d*$/) || [])[1] || "";
+// A tagged seat is its own coach (Troy, 2026-12-24), so it doesn't show a loss
+// recorded under the plain name, or the reverse.
+const relegationLossesFor = (name) =>
+  (RELEGATION_LOSSES_BY_COACH[shameKeyFor(name)] || []).filter((e) => shameTagOf(e.coach) === shameTagOf(name));
 const RELEGATION_LOSSES_BY_COACH = RELEGATION_LOSSES_HISTORICAL.reduce((acc, e) => {
   const k = shameKeyFor(e.coach);
   (acc[k] = acc[k] || []).push(e);
@@ -3422,7 +3455,7 @@ const legacyTrophiesFor = (allTrophies, name) => {
 
 function TrophyBadges({ name, size = 14, trophies: allTrophies }) {
   const trophies = legacyTrophiesFor(allTrophies, name);
-  const losses = RELEGATION_LOSSES_BY_COACH[shameKeyFor(name)] || [];
+  const losses = relegationLossesFor(name);
   if (!trophies.length && !losses.length) return null;
   return (
     <span className="inline-flex items-center gap-1 align-middle ml-1.5">
@@ -14029,7 +14062,13 @@ export default function App() {
     if (mode !== "live" || !nflState || !nflState.week) return;
     const year = CURRENT_SEASON;
     const wanted = new Set([tierKey]);
-    if (view === "availableteams" && nflState.week >= X_SEASON_WEEKS) TIERS.forEach((t) => wanted.add(t.key));
+    if (view === "availableteams") {
+      if (nflState.week >= X_SEASON_WEEKS) TIERS.forEach((t) => wanted.add(t.key));
+      // Tiers with a playoff-contract team need the bracket from round one (#66).
+      Object.entries(sheetStatusByRosterKey).forEach(([key, status]) => {
+        if (isPlayoffContract(status)) wanted.add(key.split(":")[0]);
+      });
+    }
     TIERS.forEach((tier) => {
       const tKey = tier.key;
       if (!wanted.has(tKey)) return;
@@ -14076,7 +14115,7 @@ export default function App() {
         setRegSeasonRecords((c) => ({ ...c, [recKey]: rec }));
       })();
     });
-  }, [mode, nflState, leagueMap, tierKey, view, regSeasonRecords]);
+  }, [mode, nflState, leagueMap, tierKey, view, regSeasonRecords, sheetStatusByRosterKey]);
 
   // Turns one week's `pairs` (see buildPairsWithBench) into a per-roster
   // "W"/"L"/"T" for that week. Equal points = tie, the same signal Sleeper's
@@ -16142,6 +16181,12 @@ export default function App() {
   });
 
   // ── Available Teams (2026-09-06) ──────────────────────────────────────
+  // Troy, 2026-12-24 (#66): a team on a playoff contract is available only if
+  // it missed the playoffs, interim or not; a Legacy team is kept even if it
+  // loses the Relegation Bowl. Every other interim is listed, history or not,
+  // until the sheet says next year's contract ("2027 contract"), which takes a
+  // coached team off the list whatever else applies.
+  //
   // Four independent ways a roster ends up on this list, any one is enough:
   // no coach at all (the same "—" placeholder every other tab already
   // uses), the sheet's own coach-name tag ends in "int"/"int#" (an interim
@@ -16172,21 +16217,30 @@ export default function App() {
       const bracket = computeBracket(tierKey, CURRENT_SEASON);
       const scores = availableTeamsBracketScores[tierKey];
       const relegationLoser = relegationLoserFor(tierKey, bracket, scores);
+      // Only final once the playoffs have started; before that the seeds move.
+      const playoffsSet = nflState && nflState.week >= playoffStartWeekFor(tierKey);
+      const playoffField = playoffsSet ? playoffFieldOf(bracket) : null;
       rows.forEach((r) => {
         const noCoach = r.coach === "—";
         const interim = isInterimTag(r.coach);
         const statusVal = sheetStatusByRosterKey[`${tierKey}:${r.rosterId}`] || "";
         const inactive = /inactive/i.test(statusVal);
-        const isRelegationLoser = Boolean(relegationLoser && relegationLoser.rosterId === r.rosterId);
-        const auto = noCoach || interim || inactive || isRelegationLoser;
+        const isRelegationLoser =
+          Boolean(relegationLoser && relegationLoser.rosterId === r.rosterId) && !isLegacySeat(r.coach, statusVal);
+        const contract = isPlayoffContract(statusVal);
+        const missedPlayoffs = contract && Boolean(playoffField) && !playoffField.has(r.rosterId);
+        const staying = isSignedForNextSeason(statusVal);
+        const auto = noCoach || (!staying && ((interim && !contract) || missedPlayoffs || inactive || isRelegationLoser));
         const overrideKey = `${tierKey}:${r.team}`;
         const hasOverride = overrideKey in overrideByKey;
         const available = hasOverride ? overrideByKey[overrideKey] : auto;
         let reason = "No coach";
-        if (!noCoach && interim) reason = "Interim coach";
-        else if (!noCoach && !interim && isRelegationLoser) reason = "Lost Relegation Bowl";
-        else if (!noCoach && !interim && !isRelegationLoser && inactive) reason = "Inactive coach";
-        else if (!auto) reason = available ? "Manually added" : "—";
+        if (!auto) reason = available ? "Manually added" : "—";
+        else if (noCoach) reason = "No coach";
+        else if (missedPlayoffs) reason = "Missed playoffs (playoff contract)";
+        else if (interim && !contract) reason = "Interim coach";
+        else if (isRelegationLoser) reason = "Lost Relegation Bowl";
+        else reason = "Inactive coach";
         out.push({
           tierKey, tierName: tier.name,
           team: r.team, coach: r.coach, rosterId: r.rosterId,
@@ -16519,7 +16573,18 @@ export default function App() {
       // coach, so the hover can say "not on the sheet" instead of a bogus
       // negative number.
       const promotionScoreSheet = live && live.promotionScore !== null ? live.promotionScore : null;
+      // Seat type for the row colour: the name's own tag, or "Legacy" in the
+      // sheet's status column for a Legacy coach whose name has no L tag.
+      const family = dirEntry ? coachTagFamily(dirEntry.name) : "plain";
+      const sheetStatus = dirEntry ? sheetStatusByRosterKey[`${dirEntry.tierKey}:${dirEntry.rosterId}`] || "" : "";
+      const seatType = family !== "plain" ? family : /^legacy/i.test(sheetStatus) ? "l" : null;
+      // An interim with no career on file is a one-year deal, so its W-L is
+      // this season's (what the sheet shows for it too).
+      const noRecord = !(parseNum(wStr) + parseNum(lStr) > 0) || !(num0(s["Career CP"]) > 0);
+      const seasonRecord = seatType === "int" && noRecord && dirEntry.w + dirEntry.l > 0;
       return {
+        seatType,
+        seasonRecord,
         name: dirEntry ? dirEntry.name : lowerName,
         team: chosen.team,
         tierKey: chosen.tierKey,
@@ -16539,11 +16604,11 @@ export default function App() {
         faabRemaining,
         placeComponent,
         confirmedPlace,
-        wins: parseNum(wStr),
-        losses: parseNum(lStr),
-        winPct: parseNum(s["Win %"]),
+        wins: seasonRecord ? dirEntry.w : parseNum(wStr),
+        losses: seasonRecord ? dirEntry.l : parseNum(lStr),
+        winPct: seasonRecord ? (100 * dirEntry.w) / (dirEntry.w + dirEntry.l) : parseNum(s["Win %"]),
         totalPts: parseNum(s["Total Points"]),
-        record: s["Record"],
+        record: seasonRecord ? `${dirEntry.w}-${dirEntry.l}` : s["Record"],
         maxPts: dirEntry ? dirEntry.maxPts : undefined,
         rosterId: dirEntry ? dirEntry.rosterId : undefined,
         // Separate from `tierKey` above on purpose: `tierKey` follows
@@ -16558,7 +16623,7 @@ export default function App() {
         currentTierKey: dirEntry ? dirEntry.tierKey : undefined,
       };
     });
-  }, [coachDirectory, liveCoachStats, streakTotalsByRosterKey, modifiersByRosterKey]);
+  }, [coachDirectory, liveCoachStats, streakTotalsByRosterKey, modifiersByRosterKey, sheetStatusByRosterKey]);
 
   const sortedCoachesTable = useMemo(() => {
     const arr = [...allCoachesTable];
@@ -18482,6 +18547,8 @@ export default function App() {
               Season CP is a live running total for {CURRENT_SEASON}, starting at 0 — hover a value with a dotted underline
               to see what's behind it. A grayed-out name with a RET tag means no live team resolved for that coach this
               season — career data is on file, but Season CP and Promotion Score can't be computed without a current team.
+              Interim and Legacy coaches count as separate coaches from the same name without a tag. An interim with no
+              career on file is on a one-year deal and shows this season's W–L and Win %.
             </p>
             <div className="flex items-center gap-2 mb-3 flex-wrap">
               <input
@@ -18497,6 +18564,18 @@ export default function App() {
                   {coachSearchMatchCount} found
                 </span>
               )}
+              <span className="flex items-center gap-4 ml-auto text-xs" style={{ color: C.slate }}>
+                {["int", "l"].map((k) => (
+                  <span key={k} className="flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      style={{ width: 16, height: 12, background: SEAT_STYLES[k].row, borderLeft: `4px solid ${SEAT_STYLES[k].color}` }}
+                    />
+                    <span style={{ color: SEAT_STYLES[k].color, fontWeight: 600 }}>{SEAT_STYLES[k].label}</span>
+                    {allCoachesTable.filter((r) => r.seatType === k).length}
+                  </span>
+                ))}
+              </span>
             </div>
             {/* Row numbers live INSIDE each row as their own first cell
                 (2026-09-26). They used to be a separate gutter <table> beside
@@ -18565,12 +18644,17 @@ export default function App() {
                       const isMatch =
                         coachSearchLower &&
                         (r.name.toLowerCase().includes(coachSearchLower) || r.team.toLowerCase().includes(coachSearchLower));
+                      const seat = SEAT_STYLES[r.seatType];
                       return (
                         <tr
                           key={r.name + i}
                           style={{
+                            // Search matches are blue so they don't read as
+                            // interim yellow; the seat stripe stays visible.
                             "--rowbg": isMatch
-                              ? "rgba(212,175,55,0.18)"
+                              ? "rgba(96,165,250,0.32)"
+                              : seat
+                              ? seat.row
                               : i % 2
                               ? "rgba(255,255,255,0.02)"
                               : "transparent",
@@ -18579,11 +18663,15 @@ export default function App() {
                           <td className="cg-num px-2 py-2 text-right text-xs" style={{ color: C.slate }}>
                             {i + 1}
                           </td>
-                          <td className="px-3 py-2 whitespace-nowrap text-center" style={{ fontFamily: "'Barlow', sans-serif", fontWeight: 600 }}>
+                          <td
+                            className="px-3 py-2 whitespace-nowrap text-center"
+                            title={seat ? `${seat.label} coach` : undefined}
+                            style={{ fontFamily: "'Barlow', sans-serif", fontWeight: 600, ...(seat ? { boxShadow: `inset 4px 0 0 ${seat.color}` } : {}) }}
+                          >
                             <button
                               type="button"
                               onClick={() => openCoachProfile(r.name)}
-                              style={{ color: isRetired ? C.slate : "inherit" }}
+                              style={{ color: isRetired ? C.slate : seat ? seat.color : "inherit" }}
                             >
                               {r.name}
                               {isRetired && (
@@ -18727,7 +18815,10 @@ export default function App() {
                       <td className="px-3 py-2 text-center" style={{ color: C.gold, fontWeight: 600 }}>
                         {r.cp === -Infinity ? "—" : fmt(r.cp)}
                       </td>
-                      <td className="px-3 py-2 text-center whitespace-nowrap">
+                      <td
+                        className="px-3 py-2 text-center whitespace-nowrap"
+                        title={r.seasonRecord ? `${CURRENT_SEASON} record (one-year interim deal)` : undefined}
+                      >
                         {r.record === "—" || !r.record ? (
                           "—"
                         ) : (
