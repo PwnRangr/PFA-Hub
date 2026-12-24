@@ -386,6 +386,27 @@ export async function setPromotionWindow(isOpen) {
   return null;
 }
 
+// ── Week-17 season lock (2026-12-24) ──
+// One doc per season in `settings` (public read, admin write -- existing
+// rule, no change): { tiers: { tierKey: { rosterId: {w,l,t,pts,maxPts,
+// faabUsed,streak} } }, savedAt }. Everything that counts is final at the
+// end of week 17, but Sleeper keeps folding week 18 into its totals.
+export async function getSeasonLock(year) {
+  if (!firebaseReady) return localGet(`pfa-season-lock-${year}`);
+  await ensureDb();
+  const snap = await fs.getDoc(fs.doc(db, "settings", `seasonLock-${year}`));
+  return snap.exists() ? snap.data() : null;
+}
+
+export async function saveSeasonLock(year, data) {
+  if (!firebaseReady) {
+    localSet(`pfa-season-lock-${year}`, data);
+    return;
+  }
+  await ensureDb();
+  await fs.setDoc(fs.doc(db, "settings", `seasonLock-${year}`), data);
+}
+
 // ── Weekly Results (Weekly Awards tab's cache) ──
 // One doc per {tierKey, year, week}, doc ID built directly from those three
 // so a lookup is a single getDoc, never a query. Written once per league-week,
@@ -576,16 +597,28 @@ export async function addStreakBonusEntry(tierKey, year, week, rosterId, entry) 
   return null;
 }
 
-export function watchStreakBonusesLive(cb) {
+// `year` (optional, 2026-12-18): listen to one season's docs only. The
+// Coaches tab and Promotion Score only ever use the current season, which is
+// ~570 of ~2,500 docs; each listener pays one read per doc it loads. Omit it
+// for every season (admin tools: the Season CP lock needs history).
+export function watchStreakBonusesLive(cb, year) {
   if (!firebaseReady) {
-    cb(Object.values(localGet("pfa-streak-bonuses-live") || {}));
+    const all = Object.values(localGet("pfa-streak-bonuses-live") || {});
+    cb(year == null ? all : all.filter((e) => e.year === year));
     return () => {};
   }
   let unsub = () => {};
+  let stopped = false;
   ensureDb().then(() => {
-    unsub = fs.onSnapshot(fs.collection(db, "streakBonusesLive"), (snap) => cb(snap.docs.map((d) => d.data())));
+    if (stopped) return; // closed before Firestore finished loading
+    const col = fs.collection(db, "streakBonusesLive");
+    const src = year == null ? col : fs.query(col, fs.where("year", "==", year));
+    unsub = fs.onSnapshot(src, (snap) => cb(snap.docs.map((d) => d.data())));
   });
-  return () => unsub();
+  return () => {
+    stopped = true;
+    unsub();
+  };
 }
 
 // ── X Points: computed award bonuses (2026-08-28) ──
@@ -623,7 +656,19 @@ export async function replaceXPointsForTierYear(tierKey, year, freshEntries) {
   }
   await ensureDb();
   const freshKeys = new Set(freshEntries.map(([key]) => key));
-  const snap = await fs.getDocs(fs.collection(db, "xPointsLive"));
+  // Only this tier/year's docs, by document ID range (2026-12-18). This
+  // used to load the WHOLE collection (~2,700 docs) on every call to find
+  // the few hundred under one prefix: 13 calls per automatic sweep ≈ 36,000
+  // reads, 52 per "Compute X Points Awards" click ≈ 143,000 — most of the
+  // project's daily read count. The ID range selects exactly the docs the
+  // startsWith(prefix) check below keeps, so nothing else changes.
+  const snap = await fs.getDocs(
+    fs.query(
+      fs.collection(db, "xPointsLive"),
+      fs.where(fs.documentId(), ">=", prefix),
+      fs.where(fs.documentId(), "<", prefix + "\uf8ff")
+    )
+  );
 
   // BATCHED on purpose, not one write at a time. A full sweep touches
   // thousands of docs (weekly high/low alone is 17 weeks x 13 tiers x 2),
@@ -686,16 +731,26 @@ export async function setXPointsProcessedWeek(year, throughWeek) {
   await fs.setDoc(fs.doc(db, "xPointsProcessed", String(year)), { throughWeek, updatedAt: Date.now() });
 }
 
-export function watchXPointsLive(cb) {
+// `year` (optional, 2026-12-18): same as watchStreakBonusesLive above —
+// one season's docs (~500 of ~2,700), or every season when omitted.
+export function watchXPointsLive(cb, year) {
   if (!firebaseReady) {
-    cb(Object.values(localGet("pfa-xpoints-live") || {}));
+    const all = Object.values(localGet("pfa-xpoints-live") || {});
+    cb(year == null ? all : all.filter((e) => e.year === year));
     return () => {};
   }
   let unsub = () => {};
+  let stopped = false;
   ensureDb().then(() => {
-    unsub = fs.onSnapshot(fs.collection(db, "xPointsLive"), (snap) => cb(snap.docs.map((d) => d.data())));
+    if (stopped) return; // closed before Firestore finished loading
+    const col = fs.collection(db, "xPointsLive");
+    const src = year == null ? col : fs.query(col, fs.where("year", "==", year));
+    unsub = fs.onSnapshot(src, (snap) => cb(snap.docs.map((d) => d.data())));
   });
-  return () => unsub();
+  return () => {
+    stopped = true;
+    unsub();
+  };
 }
 
 // ── Manual Coach Penalties/Bonuses ──

@@ -55,6 +55,8 @@ import {
   setUflProBowlSeeds,
   watchAvailableTeamsOverrides,
   setAvailableTeamOverride,
+  getSeasonLock,
+  saveSeasonLock,
 } from "./storage.js";
 import { onAuthChange, logoutUser } from "./auth.js";
 import LandingPage from "./LandingPage.jsx";
@@ -1479,6 +1481,56 @@ const pickLiveWeek = (prev, wk) => (prev && prev.__polledAt && prev[wk] ? { [wk]
 // rule here EXCEPT undefeated (below), which deliberately includes it.
 const X_SEASON_WEEKS = 17;
 const X_FINAL_WEEK = 18;
+
+// Sleeper's /state/nfl -> the week THIS season is in (2026-12-24, #60).
+// Its bare `week` isn't enough once the regular season ends: `season_type`
+// goes to "post"/"off" with its own week count and later flips to the next
+// season, and the site would have read that as week 1 -- dropping the
+// Relegation Bowl losers and reseeding the finished brackets. 1-18 are real
+// weeks; 19 is the week after week 18, 20 means everything is settled. The
+// season is always CURRENT_SEASON, so league discovery can't jump to next
+// year's leagues before this file is updated for them.
+const SEASON_OVER_WEEK = 20;
+const seasonStateFrom = (st, now = new Date()) => {
+  const done = (week) => ({ week, season: String(CURRENT_SEASON) });
+  const yr = parseInt(st.season, 10);
+  const wk = Number(st.week) || 0;
+  if (yr > CURRENT_SEASON) return done(SEASON_OVER_WEEK);
+  if (yr < CURRENT_SEASON) return done(1);
+  // "post" numbering unconfirmed: handles both 1, 2, 3... and 19, 20...
+  if (st.season_type === "post") return done(Math.min(SEASON_OVER_WEEK, wk > 18 ? wk : wk === 18 ? 19 : 18 + Math.max(1, wk)));
+  if (st.season_type === "off") return done(now.getFullYear() > CURRENT_SEASON ? SEASON_OVER_WEEK : 1);
+  if (st.season_type === "pre") return done(1);
+  return done(Math.min(SEASON_OVER_WEEK, wk || 1));
+};
+const seasonWeekLabel = (week) => (week > X_FINAL_WEEK ? "Season final" : `Wk ${week}`);
+
+// Everything that counts is final at the end of week 17 (Troy, 2026-12-24);
+// week 18 is for fun. Sleeper disagrees: it folds week 18 into every
+// roster's W-L, points, Max PF and streak (all 13 of 2025's leagues show 18
+// games), and FAAB can still be spent. These are the fields that get locked.
+const SEASON_LOCK_FIELDS = ["w", "l", "t", "pts", "maxPts", "faabUsed", "streak"];
+const gamesOf = (r) => (r.w || 0) + (r.l || 0) + (r.t || 0);
+const seasonLockSnapshot = (rows) =>
+  Object.fromEntries(rows.map((r) => [r.rosterId, Object.fromEntries(SEASON_LOCK_FIELDS.map((f) => [f, r[f] ?? null]))]));
+const applySeasonLock = (rows, locked) => rows.map((r) => (locked && locked[r.rosterId] ? { ...r, ...locked[r.rosterId] } : r));
+// Used only if nobody saved a lock before Sleeper graded week 18: takes that
+// week's result and points back out. Max PF and FAAB can't be undone this way.
+const removeWeek18 = (rows, matchups) => {
+  const byMatch = {}, mine = {};
+  (matchups || []).forEach((t) => {
+    mine[t.roster_id] = t;
+    if (t.matchup_id) (byMatch[t.matchup_id] = byMatch[t.matchup_id] || []).push(t);
+  });
+  return rows.map((r) => {
+    const t = mine[r.rosterId];
+    if (!t || gamesOf(r) <= X_SEASON_WEEKS) return r;
+    const opp = (byMatch[t.matchup_id] || []).find((o) => o.roster_id !== t.roster_id);
+    const a = t.points || 0, b = opp ? opp.points || 0 : null;
+    const k = b === null ? null : a > b ? "w" : a < b ? "l" : "t";
+    return { ...r, pts: r.pts - a, streak: null, ...(k ? { [k]: Math.max(0, (r[k] || 0) - 1) } : {}) };
+  });
+};
 
 // Which groups inside a tier earn a "first place" bonus, and which of the
 // three award sizes each one pays. Confirmed reading of Troy's list against
@@ -13562,6 +13614,7 @@ export default function App() {
   // higher final score just overwrites the earlier partial one, never
   // duplicates an entry.
   const detect300 = (pairs, tierKeyArg, year, week) => {
+    if (week > X_SEASON_WEEKS) return; // week 18 sets no records (#60)
     pairs.forEach(({ a, b }) => {
       [a, b].forEach((s) => {
         if (s.points >= 300 && s.rosterId != null) {
@@ -13596,15 +13649,63 @@ export default function App() {
   };
 
 
+  // ── Week-17 lock (2026-12-24, #60) ──
+  // The saved lock is one settings doc per season ({ tiers: { SEC: { rosterId:
+  // fields } } }): one read, and only from week 18 on. It is written by an
+  // admin's visit during week 18, while Sleeper's totals still stop at week
+  // 17, and rewritten on later visits that week so stat corrections land.
+  const seasonLockCacheRef = useRef({}); // year -> promise
+  const seasonLockPendingRef = useRef({}); // tierKey -> snapshot at exactly 17 games
+  const [seasonLockSavedAt, setSeasonLockSavedAt] = useState(null);
+  const loadSeasonLock = (year) => {
+    const cache = seasonLockCacheRef.current;
+    if (!cache[year]) {
+      cache[year] = getSeasonLock(year).catch((e) => {
+        console.error(`Week-17 lock: couldn't read ${year}`, e);
+        delete cache[year];
+        return null;
+      });
+    }
+    return cache[year];
+  };
+  // Current season, week 18 on: returns rows holding week-17 numbers.
+  const lockSeasonRows = async (rows, leagueId, tKey) => {
+    const lock = await loadSeasonLock(CURRENT_SEASON);
+    const stored = lock && lock.tiers && lock.tiers[tKey];
+    if (!rows.some((r) => gamesOf(r) > X_SEASON_WEEKS)) {
+      // Week 18 isn't in Sleeper's totals yet, so they ARE the final ones.
+      // FAAB alone keeps its first saved value: it can still be spent.
+      const out = rows.map((r) => (stored && stored[r.rosterId] ? { ...r, faabUsed: stored[r.rosterId].faabUsed } : r));
+      if (rows.length && rows.every((r) => gamesOf(r) === X_SEASON_WEEKS)) seasonLockPendingRef.current[tKey] = seasonLockSnapshot(out);
+      return rankStandingsRows(out);
+    }
+    if (stored) return rankStandingsRows(applySeasonLock(rows, stored));
+    console.warn(`Week-17 lock: none saved for ${tKey}; removing week 18 from W-L and points (Max PF and FAAB still include it)`);
+    return rankStandingsRows(removeWeek18(rows, await j(`${SLEEPER}/league/${leagueId}/matchups/18`)));
+  };
+  // A past season's rows, if that season was locked. 2023-2025 never were.
+  const applyPastLock = async (rows, year, tKey) => {
+    if (!(year >= 2026)) return rows;
+    const lock = await loadSeasonLock(year);
+    const stored = lock && lock.tiers && lock.tiers[tKey];
+    return stored ? rankStandingsRows(applySeasonLock(rows, stored)) : rows;
+  };
+
   const loadLeague = useCallback(async (leagueId, week, tKey, isCurrentSeason = true) => {
     const [users, rosters] = await Promise.all([
       j(`${SLEEPER}/league/${leagueId}/users`),
       j(`${SLEEPER}/league/${leagueId}/rosters`),
     ]);
     let rows = buildStandings(users, rosters, leagueId, tKey, isCurrentSeason);
+    const seasonLocked = isCurrentSeason && week > X_SEASON_WEEKS;
+    if (seasonLocked) rows = await lockSeasonRows(rows, leagueId, tKey);
+    else if (!isCurrentSeason) {
+      const year = Object.keys(LEAGUE_HISTORY).find((y) => LEAGUE_HISTORY[y][tKey] === leagueId);
+      rows = await applyPastLock(rows, Number(year), tKey);
+    }
     if (week) {
       try {
-        const m = await j(`${SLEEPER}/league/${leagueId}/matchups/${week}`);
+        const m = await j(`${SLEEPER}/league/${leagueId}/matchups/${Math.min(week, X_FINAL_WEEK)}`);
         // Live PF blend (2026-09-10, mistakes.md #40): Sleeper's
         // settings.fpts/fpts_decimal — buildStandings' `pts` — only
         // reflects weeks Sleeper has fully GRADED. The current,
@@ -13621,7 +13722,7 @@ export default function App() {
         // blend. Max PF (ppts) is deliberately NOT blended here — Troy's
         // call: Max PF is Sleeper's own data, not something this site
         // should approximate.
-        if (isCurrentSeason) {
+        if (isCurrentSeason && !seasonLocked) {
           const livePtsByRoster = {};
           m.forEach((t) => {
             if (t.roster_id != null) livePtsByRoster[t.roster_id] = t.points || 0;
@@ -13645,6 +13746,40 @@ export default function App() {
     }
     setStandingsCache((c) => ({ ...c, [leagueId]: rows }));
   }, []);
+
+  // Saves the week-17 lock (admin only: settings writes are isAdmin()).
+  // Waits for every tier's standings, and writes only when something changed.
+  useEffect(() => {
+    if (mode !== "live" || !nflState || nflState.week <= X_SEASON_WEEKS || !isAdmin) return;
+    const tierKeys = Object.keys(leagueMap);
+    if (tierKeys.length < TIERS.length || tierKeys.some((k) => !standingsCache[leagueMap[k]])) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const saved = await getSeasonLock(CURRENT_SEASON); // throws if unreadable, so it can't overwrite blind
+        const pending = seasonLockPendingRef.current;
+        const old = (saved && saved.tiers) || {};
+        const same = (a, b) =>
+          Boolean(a && b) &&
+          Object.keys(b).every((id) => a[id] && SEASON_LOCK_FIELDS.every((f) => JSON.stringify(f === "streak" && a[id][f] ? [a[id][f].type, a[id][f].length] : a[id][f] ?? null) === JSON.stringify(f === "streak" && b[id][f] ? [b[id][f].type, b[id][f].length] : b[id][f] ?? null)));
+        const changed = Object.keys(pending).filter((k) => !same(old[k], pending[k]));
+        let savedAt = saved ? saved.savedAt : null;
+        if (changed.length && !cancelled) {
+          // The first saved FAAB always stands, even if this page loaded first.
+          const tiers = { ...old };
+          changed.forEach((k) => {
+            tiers[k] = Object.fromEntries(Object.entries(pending[k]).map(([id, v]) => [id, old[k] && old[k][id] ? { ...v, faabUsed: old[k][id].faabUsed } : v]));
+          });
+          savedAt = Date.now();
+          await saveSeasonLock(CURRENT_SEASON, { tiers, savedAt });
+        }
+        if (!cancelled) setSeasonLockSavedAt({ savedAt, tiers: Object.keys({ ...old, ...pending }).length });
+      } catch (e) {
+        console.error("Week-17 lock: save failed; will retry on the next load", e);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [mode, nflState, isAdmin, leagueMap, standingsCache]);
 
   // ── 4000 Club season-end sweep ──
   // Week 17 is the last week of the regular season across every tier (the
@@ -13676,7 +13811,8 @@ export default function App() {
             j(`${SLEEPER}/league/${leagueId}/users`),
             j(`${SLEEPER}/league/${leagueId}/rosters`),
           ]);
-          const rows = buildStandings(users, rosters, leagueId, tierKey, true);
+          const rows = await lockSeasonRows(buildStandings(users, rosters, leagueId, tierKey, true), leagueId, tierKey);
+          if (rows.some((r) => gamesOf(r) < X_SEASON_WEEKS)) return; // week 17 not graded yet: retry next visit, don't latch
           detect4000(rows, tierKey, nflState.season);
         } catch (e) {
           console.error(`4000 Club sweep failed for ${tierKey}`, e);
@@ -14021,7 +14157,7 @@ export default function App() {
     // Settled weeks only (2026-12-17, #54): this sweep only ever writes, so a
     // bonus paid on a pre-correction result can't be taken back later. Same
     // two-week rule as getWeeklyResultCached's `isSettled`.
-    const throughWeek = nflState.week - 2;
+    const throughWeek = Math.min(nflState.week - 2, X_SEASON_WEEKS); // week 18 pays no streaks (#60)
     if (throughWeek < 1) return;
     let cancelled = false;
     // Once per settled week, not every signed-in load (2026-12-18, #56). The
@@ -14223,7 +14359,7 @@ export default function App() {
           j(`${SLEEPER}/league/${leagueId}/users`),
           j(`${SLEEPER}/league/${leagueId}/rosters`),
         ]);
-        rowsByTier[tKey] = buildStandings(users, rosters, leagueId, tKey, false);
+        rowsByTier[tKey] = await applyPastLock(buildStandings(users, rosters, leagueId, tKey, false), year, tKey);
       } catch (e) {
         console.error(`Historical League Strength fetch failed for ${tKey} ${year}`, e);
       }
@@ -14310,7 +14446,7 @@ export default function App() {
               j(`${SLEEPER}/league/${leagueId}/users`),
               j(`${SLEEPER}/league/${leagueId}/rosters`),
             ]);
-            const rows = buildStandings(users, rosters, leagueId, tierKey, false);
+            const rows = await applyPastLock(buildStandings(users, rosters, leagueId, tierKey, false), year, tierKey);
             const faabBudget = FAAB_STARTING_BUDGET[year];
 
             for (let i = 0; i < order.length; i++) {
@@ -14415,8 +14551,8 @@ export default function App() {
       try {
         const st = await j(`${SLEEPER}/state/nfl`);
         if (stopped) return;
-        const wk = st.week || 1;
-        if (wk !== nflState.week || String(st.season) !== String(nflState.season)) {
+        const wk = seasonStateFrom(st).week;
+        if (wk !== nflState.week) {
           if (reloadIfBehind) window.location.reload();
           else setNewerWeek(wk);
         }
@@ -14435,14 +14571,15 @@ export default function App() {
       try {
         const st = await j(`${SLEEPER}/state/nfl`);
         if (cancelled) return;
-        setNflState({ week: st.week || 1, season: st.season });
-        await loadLeague(NFL_LEAGUE_ID, st.week || 1, "NFL");
+        const season = seasonStateFrom(st);
+        setNflState(season);
+        await loadLeague(NFL_LEAGUE_ID, season.week, "NFL");
         setMode("live");
         try {
           const users = await j(`${SLEEPER}/league/${NFL_LEAGUE_ID}/users`);
           const owner = users.find((u) => u.is_owner);
           if (owner) {
-            const all = await j(`${SLEEPER}/user/${owner.user_id}/leagues/nfl/${st.season}`);
+            const all = await j(`${SLEEPER}/user/${owner.user_id}/leagues/nfl/${season.season}`);
             const map = { NFL: NFL_LEAGUE_ID };
             all.forEach((lg) => {
               const n = (lg.name || "").toUpperCase();
@@ -15014,7 +15151,7 @@ export default function App() {
   // known — only set once (guarded by weeklyAwardsWeek == null) so it never
   // overrides a week she's already browsing to.
   useEffect(() => {
-    if (nflState && weeklyAwardsWeek == null) setWeeklyAwardsWeek(nflState.week);
+    if (nflState && weeklyAwardsWeek == null) setWeeklyAwardsWeek(nflState.week > X_FINAL_WEEK ? X_SEASON_WEEKS : nflState.week);
   }, [nflState, weeklyAwardsWeek]);
 
   // Fetches (cache-first, see getWeeklyResultCached) every tier's result for
@@ -17225,7 +17362,7 @@ export default function App() {
           background: C.panel, border: `1px solid ${C.gold}`, borderRadius: 6, padding: "10px 14px",
           display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, fontSize: 14,
         }}>
-          <span>Week {newerWeek} has started. Refresh to see this week's games and scores.</span>
+          <span>{newerWeek > X_FINAL_WEEK ? "The season is final. Refresh to see the final numbers." : `Week ${newerWeek} has started. Refresh to see this week's games and scores.`}</span>
           <button
             onClick={() => window.location.reload()}
             style={{ background: C.gold, color: C.ink, fontWeight: 700, border: "none", borderRadius: 4, padding: "6px 12px", cursor: "pointer", whiteSpace: "nowrap" }}
@@ -17270,7 +17407,7 @@ export default function App() {
                 {mode === "loading"
                   ? "Connecting…"
                   : mode === "live"
-                  ? `● Live · ${nflState ? `${nflState.season} Wk ${nflState.week}` : ""}`
+                  ? `● Live · ${nflState ? `${nflState.season} ${seasonWeekLabel(nflState.week)}` : ""}`
                   : "Offline · sample data"}
               </span>
               {currentUser ? (
@@ -19134,7 +19271,7 @@ export default function App() {
               </h2>
               {nflState && (
                 <span className="text-xs uppercase tracking-widest" style={{ color: C.slate, letterSpacing: "0.2em" }}>
-                  {CURRENT_SEASON} · Week {nflState.week}
+                  {CURRENT_SEASON} · {nflState.week > X_FINAL_WEEK ? "Season final" : `Week ${nflState.week}`}
                 </span>
               )}
             </div>
@@ -19669,6 +19806,16 @@ export default function App() {
                     {strengthBackfillRunning ? "Running…" : "Compute Historical League Strength (2023–2025)"}
                   </button>
                 </div>
+                {nflState && nflState.week > X_SEASON_WEEKS && (
+                  <div style={{ margin: "16px 0", padding: 12, border: `1px solid ${C.gold}`, borderRadius: 6, fontSize: 12 }}>
+                    {CURRENT_SEASON} week-17 lock:{" "}
+                    {!seasonLockSavedAt
+                      ? "waiting for every league to load…"
+                      : seasonLockSavedAt.savedAt
+                      ? `saved ${new Date(seasonLockSavedAt.savedAt).toLocaleString()} (${seasonLockSavedAt.tiers} of ${TIERS.length} leagues)`
+                      : "not saved yet. Sleeper hasn't finished week 17, or has already added week 18."}
+                  </div>
+                )}
                 <div style={{ margin: "16px 0", padding: 12, border: `1px dashed ${C.line}`, borderRadius: 6 }}>
                   <div style={{ fontSize: 12, color: C.slate, marginBottom: 8 }}>
                     Lock the final Season CP breakdown (Wins, Points, FAAB, X Points, Penalties/Bonuses, Place,
