@@ -1710,7 +1710,10 @@ function computeAllianceXPoints(tiers, year) {
   const tierKeys = Object.keys(tiers);
   tierKeys.forEach((k) => (out[k] = []));
 
-  const push = (tKey, rosterId, kind, label, week) => {
+  // `nth` (2026-12-24, #63): the game number for a bonus paid once per game but
+  // not tied to a week. It goes in the document id; without it every win past
+  // the 10th saved over the one before and only one counted.
+  const push = (tKey, rosterId, kind, label, week, nth) => {
     const bonus = X_POINTS_RULES[kind];
     if (!bonus) return;
     const nm = (tiers[tKey].nameByRoster || {})[rosterId] || {};
@@ -1724,6 +1727,7 @@ function computeAllianceXPoints(tiers, year) {
       kind,
       label,
       bonus,
+      ...(nth ? { nth } : {}),
     });
   };
 
@@ -1802,8 +1806,8 @@ function computeAllianceXPoints(tiers, year) {
   tierKeys.forEach((tKey) => {
     Object.keys(played[tKey]).forEach((rid) => {
       const w = wins[tKey][rid] || 0, l = losses[tKey][rid] || 0;
-      for (let i = 11; i <= w; i++) push(tKey, rid, "winOver10", `Win #${i}`, 0);
-      for (let i = 11; i <= l; i++) push(tKey, rid, "lossOver10", `Loss #${i}`, 0);
+      for (let i = 11; i <= w; i++) push(tKey, rid, "winOver10", `Win #${i}`, 0, i);
+      for (let i = 11; i <= l; i++) push(tKey, rid, "lossOver10", `Loss #${i}`, 0, i);
     });
   });
 
@@ -14235,7 +14239,7 @@ export default function App() {
 
       const computed = computeAllianceXPoints(tiers, year);
       for (const [tierKey, entries] of Object.entries(computed)) {
-        const fresh = entries.map((e) => [xPointsKey(tierKey, year, e.rosterId, e.kind, e.week), e]);
+        const fresh = entries.map((e) => [xPointsKey(tierKey, year, e.rosterId, e.kind, e.nth || e.week), e]);
         const local = await replaceXPointsForTierYear(tierKey, year, fresh);
         if (local) setXPointsLive(local);
       }
@@ -14341,7 +14345,9 @@ export default function App() {
   const xPointsTargetWeekStored = useMemo(
     () =>
       xPointsProofWeek >= 1 &&
-      xPointsLive.some((e) => e.year === CURRENT_SEASON && e.kind === "leagueWeeklyHigh" && e.week === xPointsProofWeek),
+      xPointsLive.some((e) => e.year === CURRENT_SEASON && e.kind === "leagueWeeklyHigh" && e.week === xPointsProofWeek) &&
+      // Docs from before #63 collapsed every win/loss past 10 into one: re-sweep.
+      !xPointsLive.some((e) => e.year === CURRENT_SEASON && /Over10$/.test(e.kind) && !e.nth),
     [xPointsLive, xPointsProofWeek]
   );
   useEffect(() => {
@@ -14574,7 +14580,7 @@ export default function App() {
                 console.error(`Season CP lock: no roster match for "${order[i]}" in ${tierKey} ${year}`);
                 continue;
               }
-              const gamesPlayed = (row.w || 0) + (row.l || 0);
+              const gamesPlayed = gamesOf(row); // ties are games too (#63)
               const winPoints = (WIN_POINTS_BY_TIER[tierKey] || 0) * (row.w || 0);
               const avgPPG = gamesPlayed > 0 ? row.pts / gamesPlayed : 0;
               const pointsComponent = avgPPG / 4;
@@ -14651,8 +14657,8 @@ export default function App() {
 
   // ── 2023-2025 onto 17 weeks (2026-12-24, #62) ──
   // One click, in dependency order: save each season's week-17 lock, redo the
-  // 2023 USFL/XFL streaks and 2023 X Points (their league ids were swapped),
-  // then League Strength, then the Season CP lock. Stops at the first step
+  // 2023 USFL/XFL streaks (their league ids were swapped) and every season's
+  // X Points (#63), then League Strength, then the Season CP lock. Stops at the first step
   // that fails, before anything depending on it. Safe to run again.
   const [fix17Running, setFix17Running] = useState(false);
   const [fix17Status, setFix17Status] = useState("");
@@ -14699,7 +14705,7 @@ export default function App() {
         setFix17Status(`Streaks: ${tKey} 2023`);
         fresh.streaks[2023][tKey] = await sweepStreakBonuses(tKey, LEAGUE_HISTORY[2023][tKey], 2023, X_SEASON_WEEKS, true);
       }
-      fresh.xPoints[2023] = await sweepXPointsAwards(2023, X_SEASON_WEEKS, (label) => setFix17Status(`X Points: ${label}`));
+      for (const year of years) fresh.xPoints[year] = await sweepXPointsAwards(year, X_SEASON_WEEKS, (label) => setFix17Status(`X Points: ${label}`));
       for (const year of years) {
         setFix17Status(`League Strength ${year}`);
         const { scores } = await computeHistoricalConferenceStrength(year);
@@ -16223,6 +16229,7 @@ export default function App() {
             tierName: t.name,
             w: r.w,
             l: r.l,
+            t: r.t,
             pts: r.pts,
             // Graded weeks only — see loadLeague's live-PF blend. Falls back
             // to pts when no blend happened (fetch failed, non-live week).
@@ -16320,7 +16327,7 @@ export default function App() {
     // games actually played so far (w+l) — before Week 1 that's 0, so this
     // is 0 rather than NaN/Infinity, same "starts at 0, not undefined"
     // rule as everything else in this running total.
-    const gamesPlayed = dirEntry ? (dirEntry.w || 0) + (dirEntry.l || 0) : 0;
+    const gamesPlayed = dirEntry ? gamesOf(dirEntry) : 0; // ties are games too (#63)
     // FINISHED weeks only (Troy, 2026-09-26). dirEntry.pts carries the live
     // in-progress week (mistakes.md #40's PF blend) but w+l doesn't count
     // that week until Sleeper grades it, so dividing blended pts by w+l
@@ -19987,7 +19994,7 @@ export default function App() {
                 </div>
                 <div style={{ margin: "16px 0", padding: 12, border: `1px solid ${C.gold}`, borderRadius: 6 }}>
                   <div style={{ fontSize: 12, color: C.slate, marginBottom: 8 }}>
-                    Puts 2023, 2024 and 2025 on weeks 1–17 (Standings, League Strength and Season CP) and re-locks
+                    Puts 2023, 2024 and 2025 on weeks 1–17 (Standings, X Points, League Strength and Season CP) and re-locks
                     all 696 coach-seasons. Takes a few minutes; keep this tab open. Safe to run again. It replaces
                     the two buttons below for these years.
                   </div>
