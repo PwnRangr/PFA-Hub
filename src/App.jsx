@@ -9951,15 +9951,48 @@ function resolveR3PostWk15(games, scores) {
   return games;
 }
 
-function resolveR3LiveBracket(cfg, seeds, scores) {
+// Week-15 games of the 16-team leagues that were played differently from the
+// seed-based bracket because of a matchup set differently in Sleeper -- same
+// rule as QUARTERFINAL_OVERRIDES (XFL, #57): the bracket follows the games
+// actually played. Per season, tier and half: { slot: [rosterId, rosterId] },
+// slot = the wk15_0..3 index. Applied only if the overridden slots hold
+// exactly the same rosters the seeding puts in them (otherwise ignored with a
+// warning), so a later reseed can never swap the wrong teams.
+const WEEK15_OVERRIDES = {
+  // Troy, 2026-12-24. SEC: Missouri v Texas and Florida v LSU, instead of
+  // Missouri v LSU and Florida v Texas. GLIAC: JCU v Ohio Northern and
+  // Wilmington v Capital, instead of JCU v Capital and Ohio Northern v
+  // Wilmington.
+  2026: {
+    SEC: { consolation: { 0: [13, 1], 2: [10, 9] } },
+    GLIAC: { consolation: { 2: [8, 2], 3: [10, 7] } },
+  },
+};
+
+// pairs: the four seed-based [refA, refB] week-15 games, slot order.
+function applyWeek15Override(pairs, override) {
+  if (!override) return pairs;
+  const slots = Object.keys(override).map(Number);
+  const refs = slots.flatMap((i) => pairs[i] || []).filter(Boolean);
+  const ids = (list) => list.map(String).sort().join();
+  if (ids(refs.map((t) => t.rosterId)) !== ids(slots.flatMap((i) => override[i]))) {
+    console.warn("Week 15 override ignored: its teams aren't the ones seeded into those games", override);
+    return pairs;
+  }
+  const byId = (id) => refs.find((t) => String(t.rosterId) === String(id));
+  return pairs.map((p, i) => (override[i] ? override[i].map(byId) : p));
+}
+
+function resolveR3LiveBracket(cfg, seeds, scores, wk15Override) {
   if (!seeds || seeds.length < 8) return {};
   const bySeed = (n) => {
     const row = seeds[n - 1];
     return row ? { rosterId: row.rosterId, team: r3ShortName(row.team, cfg.colors, cfg.aliases) } : null;
   };
   const games = {};
-  R3_SEED_SLOTS.forEach(([hi, lo], i) => {
-    games[`wk15_${i}`] = tourneyPlay(bySeed(hi), bySeed(lo), 15, scores, false);
+  const pairs = R3_SEED_SLOTS.map(([hi, lo]) => [bySeed(hi), bySeed(lo)]);
+  applyWeek15Override(pairs, wk15Override).forEach(([a, b], i) => {
+    games[`wk15_${i}`] = tourneyPlay(a, b, 15, scores, false);
   });
   return resolveR3PostWk15(games, scores);
 }
@@ -9997,8 +10030,8 @@ function r3ScoredHalfFromGames(cfg, games, wk15Tuples, half) {
   return r3ConsoHalf(o);
 }
 
-function r3LiveScoredHalf(cfg, seeds, scores, half) {
-  const games = resolveR3LiveBracket(cfg, seeds, scores);
+function r3LiveScoredHalf(cfg, seeds, scores, half, wk15Override) {
+  const games = resolveR3LiveBracket(cfg, seeds, scores, wk15Override);
   const wk15 = R3_SEED_SLOTS.map((_, i) => r3LiveTuple(games[`wk15_${i}`]));
   return r3ScoredHalfFromGames(cfg, games, wk15, half);
 }
@@ -10014,7 +10047,7 @@ function r3LiveScoredHalf(cfg, seeds, scores, half) {
 // version. wk15 index 0/1 = east's two games (left half of the printed
 // bracket), 2/3 = west's (right half) -- matching R3_SEED_SLOTS' own
 // left/right convention so lqual/rqual below stay correct without change.
-function resolveR3LiveBracketConf(cfg, group, scores) {
+function resolveR3LiveBracketConf(cfg, group, scores, wk15Override) {
   const east = (group && group.east) || [];
   const west = (group && group.west) || [];
   const bySeed = (rows, n) => {
@@ -10022,15 +10055,20 @@ function resolveR3LiveBracketConf(cfg, group, scores) {
     return row ? { rosterId: row.rosterId, team: r3ShortName(row.team, cfg.colors, cfg.aliases) } : null;
   };
   const games = {};
-  games.wk15_0 = tourneyPlay(bySeed(east, 1), bySeed(east, 4), 15, scores, false);
-  games.wk15_1 = tourneyPlay(bySeed(east, 2), bySeed(east, 3), 15, scores, false);
-  games.wk15_2 = tourneyPlay(bySeed(west, 1), bySeed(west, 4), 15, scores, false);
-  games.wk15_3 = tourneyPlay(bySeed(west, 2), bySeed(west, 3), 15, scores, false);
+  const pairs = [
+    [bySeed(east, 1), bySeed(east, 4)],
+    [bySeed(east, 2), bySeed(east, 3)],
+    [bySeed(west, 1), bySeed(west, 4)],
+    [bySeed(west, 2), bySeed(west, 3)],
+  ];
+  applyWeek15Override(pairs, wk15Override).forEach(([a, b], i) => {
+    games[`wk15_${i}`] = tourneyPlay(a, b, 15, scores, false);
+  });
   return resolveR3PostWk15(games, scores);
 }
 
-function r3LiveScoredHalfConf(cfg, group, scores, half) {
-  const games = resolveR3LiveBracketConf(cfg, group, scores);
+function r3LiveScoredHalfConf(cfg, group, scores, half, wk15Override) {
+  const games = resolveR3LiveBracketConf(cfg, group, scores, wk15Override);
   const wk15 = [0, 1, 2, 3].map((i) => r3LiveTuple(games[`wk15_${i}`]));
   return r3ScoredHalfFromGames(cfg, games, wk15, half);
 }
@@ -10044,16 +10082,17 @@ function buildR3LiveScored(tierKey, bracket, scores) {
   if (!LIVE_BRACKET_SCORED_TIERS.includes(tierKey)) return null;
   const cfg = R3_LIVE[tierKey];
   if (!cfg || !bracket || !scores) return null;
+  const ov = bracket.week15Override || {};
   if (bracket.playoffSeeds && bracket.playoffSeeds.length > 0) {
     return {
-      playoffs: r3LiveScoredHalf(cfg, bracket.playoffSeeds, scores, "playoffs"),
-      consolation: r3LiveScoredHalf(cfg, bracket.consolationSeeds || [], scores, "consolation"),
+      playoffs: r3LiveScoredHalf(cfg, bracket.playoffSeeds, scores, "playoffs", ov.playoffs),
+      consolation: r3LiveScoredHalf(cfg, bracket.consolationSeeds || [], scores, "consolation", ov.consolation),
     };
   }
   if (bracket.playoffGroup && (bracket.playoffGroup.east?.length || bracket.playoffGroup.west?.length)) {
     return {
-      playoffs: r3LiveScoredHalfConf(cfg, bracket.playoffGroup, scores, "playoffs"),
-      consolation: r3LiveScoredHalfConf(cfg, bracket.consolationGroup || { east: [], west: [] }, scores, "consolation"),
+      playoffs: r3LiveScoredHalfConf(cfg, bracket.playoffGroup, scores, "playoffs", ov.playoffs),
+      consolation: r3LiveScoredHalfConf(cfg, bracket.consolationGroup || { east: [], west: [] }, scores, "consolation", ov.consolation),
     };
   }
   return null;
@@ -11447,8 +11486,9 @@ function buildUSFLXFLLiveScored(tierKey, bracket, scores) {
 //    19th/20th, so it's deliberately not used here.
 function relegationLoserFor(tierKey, bracket, scores) {
   if (!bracket || !scores) return null;
+  const wk15Override = (bracket.week15Override || {}).consolation;
   if (R3_LIVE[tierKey] && bracket.consolationSeeds && bracket.consolationSeeds.length) {
-    const games = resolveR3LiveBracket(R3_LIVE[tierKey], bracket.consolationSeeds, scores);
+    const games = resolveR3LiveBracket(R3_LIVE[tierKey], bracket.consolationSeeds, scores, wk15Override);
     return (games.seventh && games.seventh.loser) || null;
   }
   if (
@@ -11457,7 +11497,7 @@ function relegationLoserFor(tierKey, bracket, scores) {
     ((bracket.consolationGroup.east && bracket.consolationGroup.east.length) ||
       (bracket.consolationGroup.west && bracket.consolationGroup.west.length))
   ) {
-    const games = resolveR3LiveBracketConf(R3_LIVE[tierKey], bracket.consolationGroup, scores);
+    const games = resolveR3LiveBracketConf(R3_LIVE[tierKey], bracket.consolationGroup, scores, wk15Override);
     return (games.seventh && games.seventh.loser) || null;
   }
   if (tierKey === "NFL" && BR_LIVE.NFL && bracket.consolationGroup) {
@@ -15194,6 +15234,7 @@ export default function App() {
         format,
         playoffSeeds: ranked.slice(0, 8),
         consolationSeeds: ranked.slice(8, 16),
+        week15Override: (WEEK15_OVERRIDES[seasonArg] || {})[tKey] || null,
       };
     }
 
@@ -15261,6 +15302,7 @@ export default function App() {
         // Consolation group = each conference's next 4 (produces ranks 9-16).
         playoffGroup: { east: eastAll.slice(0, 4), west: westAll.slice(0, 4) },
         consolationGroup: { east: eastAll.slice(4, 8), west: westAll.slice(4, 8) },
+        week15Override: (WEEK15_OVERRIDES[seasonArg] || {})[tKey] || null,
       };
     }
 
