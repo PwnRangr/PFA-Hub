@@ -597,6 +597,37 @@ export async function addStreakBonusEntry(tierKey, year, week, rosterId, entry) 
   return null;
 }
 
+// Self-healing replace for one tier-year (2026-12-24), same idea as
+// replaceXPointsForTierYear below: writes the fresh set and deletes whatever
+// else is stored under that tier-year. Admin only (deletes are isAdmin()).
+export async function replaceStreakBonusesForTierYear(tierKey, year, entries) {
+  const prefix = `${tierKey}_${year}_`;
+  const fresh = new Map(entries.map((e) => [streakBonusKey(tierKey, year, e.week, e.rosterId), e]));
+  if (!firebaseReady) {
+    const all = localGet("pfa-streak-bonuses-live") || {};
+    Object.keys(all).forEach((k) => { if (k.startsWith(prefix)) delete all[k]; });
+    fresh.forEach((e, k) => { all[k] = e; });
+    localSet("pfa-streak-bonuses-live", all);
+    return;
+  }
+  await ensureDb();
+  const snap = await fs.getDocs(
+    fs.query(
+      fs.collection(db, "streakBonusesLive"),
+      fs.where(fs.documentId(), ">=", prefix),
+      fs.where(fs.documentId(), "<", prefix + "\uf8ff")
+    )
+  );
+  const ops = [];
+  snap.forEach((d) => { if (!fresh.has(d.id)) ops.push((b) => b.delete(d.ref)); });
+  fresh.forEach((e, k) => ops.push((b) => b.set(fs.doc(db, "streakBonusesLive", k), e)));
+  for (let i = 0; i < ops.length; i += 400) {
+    const batch = fs.writeBatch(db);
+    ops.slice(i, i + 400).forEach((apply) => apply(batch));
+    await batch.commit();
+  }
+}
+
 // `year` (optional, 2026-12-18): listen to one season's docs only. The
 // Coaches tab and Promotion Score only ever use the current season, which is
 // ~570 of ~2,500 docs; each listener pays one read per doc it loads. Omit it
