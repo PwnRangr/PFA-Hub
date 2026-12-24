@@ -57,6 +57,7 @@ import {
   setAvailableTeamOverride,
   getSeasonLock,
   saveSeasonLock,
+  replaceStreakBonusesForTierYear,
 } from "./storage.js";
 import { onAuthChange, logoutUser } from "./auth.js";
 import LandingPage from "./LandingPage.jsx";
@@ -159,8 +160,10 @@ const LEAGUE_HISTORY = {
   },
   2023: {
     NFL: "919396554954412032",
-    USFL: "919396344941445120",
-    XFL: "919396513015590912",
+    // These two were swapped until 2026-12-24 (#62). Sleeper's own names:
+    // 919396513... is "PFA USFL", 919396344... is "PFA XFL".
+    USFL: "919396513015590912",
+    XFL: "919396344941445120",
     SEC: "919396198996353024",
     "BIG XII": "919396044612464640",
     ACC: "919395900932354048",
@@ -537,6 +540,65 @@ const findRowByName = (rows, name) => {
     rows.find((r) => norm(r.team).startsWith(target) || target.startsWith(norm(r.team))) ||
     null
   );
+};
+
+// HISTORICAL_FINAL_ORDER's teams as Sleeper roster ids, same order (first
+// through last). Built 2026-12-24 (#62) by matching each team's bracket scores
+// (weeks 14-17) to that league's real weekly scores, 696 of 696, because
+// findRowByName's loose match skipped 200 teams and gave others the wrong
+// place ("Virginia" matched Virginia Tech, so the 2025 ACC champion was locked
+// as 8th). ADD EACH NEW SEASON HERE along with its final order.
+const FINAL_ORDER_ROSTER_IDS = {
+  2025: {
+    NFL: [28, 32, 27, 12, 14, 10, 6, 18, 26, 29, 16, 11, 3, 15, 17, 4, 7, 30, 22, 20, 31, 2, 5, 24, 21, 25, 9, 13, 8, 19, 1, 23],
+    USFL: [15, 20, 10, 17, 16, 3, 6, 14, 1, 19, 9, 7, 5, 8, 12, 4, 2, 18, 11, 13],
+    XFL: [4, 7, 15, 6, 8, 5, 17, 12, 9, 2, 20, 14, 13, 18, 19, 1, 3, 16, 11, 10],
+    SEC: [8, 7, 11, 3, 6, 12, 2, 13, 10, 16, 4, 14, 15, 5, 1, 9],
+    "BIG XII": [1, 16, 3, 8, 6, 12, 15, 13, 4, 9, 2, 11, 14, 10, 5, 7],
+    ACC: [2, 16, 5, 15, 11, 10, 8, 6, 14, 7, 9, 1, 13, 12, 4, 3],
+    TEN: [13, 4, 1, 16, 6, 11, 15, 8, 12, 2, 7, 9, 10, 3, 5, 14],
+    SUN: [7, 8, 11, 6, 3, 12, 10, 16, 13, 2, 5, 15, 9, 4, 14, 1],
+    SOCO: [14, 3, 8, 1, 4, 7, 16, 11, 15, 10, 2, 9, 5, 6, 13, 12],
+    IVY: [12, 11, 15, 8, 16, 3, 7, 6, 14, 5, 13, 10, 2, 1, 4, 9],
+    SWAC: [1, 12, 16, 13, 10, 2, 9, 4, 5, 8, 7, 14, 3, 11, 15, 6],
+    GLIAC: [8, 15, 13, 4, 9, 11, 3, 6, 16, 5, 2, 14, 7, 12, 10, 1],
+    FLHS: [7, 16, 3, 1, 13, 11, 6, 15, 4, 2, 14, 10, 9, 12, 5, 8],
+  },
+  2024: {
+    NFL: [2, 29, 28, 6, 3, 9, 12, 27, 15, 23, 26, 17, 11, 24, 18, 31, 14, 10, 32, 25, 7, 5, 21, 16, 8, 4, 20, 22, 19, 1, 13, 30],
+    USFL: [17, 9, 6, 14, 15, 20, 3, 5, 8, 10, 1, 16, 7, 19, 2, 13, 11, 18, 12, 4],
+    XFL: [13, 4, 15, 9, 17, 20, 5, 11, 14, 2, 7, 18, 19, 6, 3, 1, 10, 16, 12, 8],
+    SEC: [7, 13, 11, 15, 14, 4, 12, 10, 8, 2, 16, 3, 9, 1, 5, 6],
+    "BIG XII": [4, 8, 14, 11, 16, 5, 9, 12, 10, 2, 1, 15, 3, 7, 6, 13],
+    ACC: [7, 11, 9, 5, 2, 13, 8, 10, 16, 3, 12, 1, 4, 6, 15, 14],
+    TEN: [4, 13, 16, 15, 6, 14, 12, 7, 11, 8, 2, 5, 10, 3, 9, 1],
+    SUN: [6, 4, 12, 8, 13, 2, 7, 9, 3, 11, 10, 1, 5, 15, 14, 16],
+    SOCO: [9, 16, 10, 5, 14, 3, 4, 1, 6, 15, 7, 12, 11, 8, 2, 13],
+    IVY: [7, 6, 16, 12, 8, 14, 11, 3, 15, 9, 5, 10, 4, 13, 1, 2],
+    SWAC: [13, 10, 16, 5, 8, 15, 1, 3, 9, 7, 6, 14, 11, 4, 12, 2],
+    GLIAC: [7, 5, 2, 9, 3, 16, 4, 13, 8, 12, 11, 1, 15, 10, 6, 14],
+    FLHS: [16, 12, 13, 7, 4, 10, 2, 1, 3, 6, 15, 8, 14, 5, 9, 11],
+  },
+  2023: {
+    NFL: [3, 31, 2, 9, 24, 14, 23, 6, 15, 13, 27, 12, 26, 32, 8, 25, 18, 5, 7, 21, 11, 4, 16, 29, 19, 17, 10, 22, 20, 30, 28, 1],
+    USFL: [3, 6, 14, 16, 20, 8, 5, 9, 11, 17, 18, 7, 15, 1, 2, 13, 12, 10, 4, 19],
+    XFL: [7, 1, 13, 15, 2, 5, 17, 6, 11, 10, 14, 16, 12, 20, 8, 4, 9, 18, 3, 19],
+    SEC: [12, 16, 11, 5, 8, 3, 15, 7, 13, 6, 1, 4, 14, 2, 10, 9],
+    "BIG XII": [4, 16, 14, 15, 12, 10, 2, 7, 5, 6, 9, 13, 11, 1, 3, 8],
+    ACC: [7, 3, 16, 8, 4, 14, 11, 13, 10, 6, 12, 15, 9, 2, 1, 5],
+    TEN: [4, 11, 1, 9, 16, 13, 15, 12, 14, 5, 6, 3, 10, 2, 8, 7],
+    SUN: [6, 12, 7, 8, 14, 1, 5, 2, 9, 13, 10, 11, 16, 3, 4, 15],
+    SOCO: [1, 16, 12, 11, 14, 9, 4, 5, 8, 15, 6, 3, 7, 2, 10, 13],
+    IVY: [16, 9, 6, 11, 7, 3, 12, 10, 8, 1, 5, 14, 4, 2, 15, 13],
+    SWAC: [5, 16, 8, 11, 14, 3, 13, 10, 4, 15, 6, 2, 12, 9, 7, 1],
+    GLIAC: [3, 16, 11, 14, 12, 2, 4, 13, 6, 1, 5, 7, 9, 8, 15, 10],
+    FLHS: [13, 16, 1, 9, 10, 12, 7, 3, 4, 14, 6, 15, 8, 5, 2, 11],
+  },
+};
+const rowForFinalPlace = (rows, year, tierKey, place, name) => {
+  const ids = FINAL_ORDER_ROSTER_IDS[year] && FINAL_ORDER_ROSTER_IDS[year][tierKey];
+  if (ids) return (rows || []).find((r) => Number(r.rosterId) === ids[place - 1]) || null;
+  return findRowByName(rows, name);
 };
 
 // Confirmed Round 1 (Week 14) results — the one round we can show with full
@@ -1394,7 +1456,9 @@ const cpForPlace = (tKey, place) =>
 // year — Troy's call 2026-08-27: no live "if it ended today" approximation,
 // Place just stays 0 until then. Same normalized name-matching as
 // findRowByName, just resolving name -> index instead of index -> row.
-const confirmedPlaceFor = (year, tierKey, teamName) => {
+const confirmedPlaceFor = (year, tierKey, teamName, rosterId) => {
+  const ids = FINAL_ORDER_ROSTER_IDS[year] && FINAL_ORDER_ROSTER_IDS[year][tierKey];
+  if (ids && rosterId != null) return ids.indexOf(Number(rosterId)) + 1 || null;
   const order = HISTORICAL_FINAL_ORDER[year] && HISTORICAL_FINAL_ORDER[year][tierKey];
   if (!order || !teamName) return null;
   const target = normTeamKey(teamName);
@@ -1478,7 +1542,7 @@ const pickLiveWeek = (prev, wk) => (prev && prev.__polledAt && prev[wk] ? { [wk]
 // Points totals and win/loss counts span weeks 1-17 — Troy, 2026-08-28:
 // "Most least points in the Alliance and Leagues should only include week
 // 1-17." Week 18 is the novelty/exhibition slot and is excluded from every
-// rule here EXCEPT undefeated (below), which deliberately includes it.
+// rule here, undefeated included (17-0; Troy, 2026-12-24).
 const X_SEASON_WEEKS = 17;
 const X_FINAL_WEEK = 18;
 
@@ -1513,6 +1577,60 @@ const SEASON_LOCK_FIELDS = ["w", "l", "t", "pts", "maxPts", "faabUsed", "streak"
 const gamesOf = (r) => (r.w || 0) + (r.l || 0) + (r.t || 0);
 const seasonLockSnapshot = (rows) =>
   Object.fromEntries(rows.map((r) => [r.rosterId, Object.fromEntries(SEASON_LOCK_FIELDS.map((f) => [f, r[f] ?? null]))]));
+// Highest-scoring legal lineup from one week's matchup entry, i.e. that
+// week's Max PF. Players are placed best score first, moving earlier ones
+// between slots when that makes room, which is optimal for this problem.
+const LINEUP_FLEX = {
+  FLEX: ["RB", "WR", "TE"], SUPER_FLEX: ["QB", "RB", "WR", "TE"], WRRB_FLEX: ["RB", "WR"],
+  REC_FLEX: ["WR", "TE"], IDP_FLEX: ["DL", "LB", "DB"],
+};
+const bestLineupPoints = (t, rosterPositions, positionsOf) => {
+  const slots = rosterPositions.filter((p) => !["BN", "IR", "TAXI"].includes(p)).map((p) => LINEUP_FLEX[p] || [p]);
+  const owned = new Set(t.players || []);
+  const players = Object.entries(t.players_points || {})
+    .filter(([id, v]) => owned.has(id) && v > 0)
+    .map(([id, v]) => ({ v, pos: positionsOf(id) }))
+    .sort((a, b) => b.v - a.v);
+  const inSlot = slots.map(() => -1);
+  const place = (i, seen) => {
+    for (let s = 0; s < slots.length; s++) {
+      if (seen[s] || !players[i].pos.some((p) => slots[s].includes(p))) continue;
+      seen[s] = true;
+      if (inSlot[s] < 0 || place(inSlot[s], seen)) { inSlot[s] = i; return true; }
+    }
+    return false;
+  };
+  players.forEach((_, i) => place(i, {}));
+  return inSlot.reduce((sum, i) => sum + (i < 0 ? 0 : players[i].v), 0);
+};
+// Moves finished-season rows onto exactly weeks 1-17: takes week 18 out where
+// Sleeper counted it, adds weeks 15-17 where Sleeper's own playoffs left them
+// out (2023 IVY/SWAC/GLIAC/FLHS). `weeks`: { week: matchups }; `records`:
+// { rosterId: "WWL..." }; `week18Faab`: { rosterId: spent }.
+const rowsAt17Weeks = (rows, weeks, records, week18Faab, rosterPositions, positionsOf) =>
+  rows.map((r) => {
+    const out = { ...r, faabUsed: (r.faabUsed || 0) - (week18Faab[r.rosterId] || 0) };
+    let rec = records[r.rosterId] || "";
+    let recOk = rec.length === gamesOf(r);
+    Object.keys(weeks).map(Number).sort((a, b) => a - b).forEach((wk) => {
+      const mine = weeks[wk].find((t) => t.roster_id === r.rosterId);
+      const opp = mine && weeks[wk].find((t) => t.matchup_id && t.matchup_id === mine.matchup_id && t.roster_id !== mine.roster_id);
+      if (!mine || !opp) return;
+      const sign = wk > X_SEASON_WEEKS ? -1 : 1;
+      const a = mine.points || 0, b = opp.points || 0;
+      const k = a > b ? "w" : a < b ? "l" : "t";
+      out[k] = (out[k] || 0) + sign;
+      out.pts += sign * a;
+      out.maxPts += sign * bestLineupPoints(mine, rosterPositions, positionsOf);
+      if (sign > 0) rec += k.toUpperCase();
+      else if (rec[rec.length - 1] === k.toUpperCase()) rec = rec.slice(0, -1);
+      else recOk = false;
+    });
+    out.pts = Math.round(out.pts * 100) / 100;
+    out.maxPts = Math.round(out.maxPts * 100) / 100;
+    out.streak = recOk ? sleeperStreakOf({ record: rec }) : null;
+    return out;
+  });
 const applySeasonLock = (rows, locked) => rows.map((r) => (locked && locked[r.rosterId] ? { ...r, ...locked[r.rosterId] } : r));
 // Used only if nobody saved a lock before Sleeper graded week 18: takes that
 // week's result and points back out. Max PF and FAAB can't be undone this way.
@@ -1839,15 +1957,13 @@ function computeAllianceXPoints(tiers, year) {
   });
 
   // ── +50 undefeated ──
-  // Troy's call: week 18 counts. "Undefeated should cover week 18 as well
-  // since that is a rare feat and being forced to win a novelty bowl to go
-  // undefeated makes week 18 more fun." So this is the ONE rule that looks
-  // past week 17 — a team that runs the table through 17 and then drops its
-  // week-18 bowl does not get it. The played-count floor stops a season with
-  // missing week data from handing out +50 on a technicality.
+  // 17-0 is undefeated (Troy, 2026-12-24: "Our season is over at week 17").
+  // Replaces his 2026-08-28 call that week 18 had to be won too. The
+  // played-count floor stops a season with missing week data from handing
+  // out +50 on a technicality.
   tierKeys.forEach((tKey) => {
     const w = {}, bad = {}, count = {};
-    for (let wk = 1; wk <= X_FINAL_WEEK; wk++) {
+    for (let wk = 1; wk <= X_SEASON_WEEKS; wk++) {
       const r = results[tKey][wk] || {};
       Object.entries(r).forEach(([rid, res]) => {
         count[rid] = (count[rid] || 0) + 1;
@@ -2058,7 +2174,7 @@ const RULES_SECTIONS = [
   {
     id: "x-points",
     title: "X Points",
-    intro: "X Points are performance bonuses that feed into your Coaching Points — win/loss streaks, weekly and season point totals, and postseason/championship awards. They can go negative too — beware a losing streak or a bad week. Winner-based awards go to whoever's first at the end of the regular season (before playoffs); point totals and win/loss counts cover Weeks 1-17, except Undefeated, which includes Week 18.",
+    intro: "X Points are performance bonuses that feed into your Coaching Points — win/loss streaks, weekly and season point totals, and postseason/championship awards. They can go negative too — beware a losing streak or a bad week. Winner-based awards go to whoever's first at the end of the regular season (before playoffs); point totals, win/loss counts and Undefeated (17-0) cover Weeks 1-17.",
     rows: [
       { value: "1", label: "Per game, 4-7 wins in a row" },
       { value: "2", label: "Per game, 8-11 wins in a row" },
@@ -2082,7 +2198,7 @@ const RULES_SECTIONS = [
       { value: "5", label: "Division or district winner" },
       { value: "7", label: "Conference winner, in the five two-conference leagues" },
       { value: "10", label: "Conference winner, in the flat 16-team leagues (SEC, Big 12, ACC, Big Ten) and NFL's AFC/NFC" },
-      { value: "50", label: "Undefeated season" },
+      { value: "50", label: "Undefeated season (17-0)" },
     ],
   },
   {
@@ -2825,11 +2941,7 @@ function baseConferenceStats(tRows) {
   };
 }
 
-// `year` (optional) is used ONLY to apply Troy's 2023-specific dampening
-// below — every other year (including undefined, i.e. the live/current-
-// season caller, which never passed a year before this change) scores
-// exactly as before. See the historicalTermDampening comment for why.
-function scoreConferencePool(rowsByTier, poolKeys, year) {
+function scoreConferencePool(rowsByTier, poolKeys) {
   const stats = {};
   poolKeys.forEach((k) => {
     const s = baseConferenceStats(rowsByTier[k]);
@@ -2847,26 +2959,10 @@ function scoreConferencePool(rowsByTier, poolKeys, year) {
   const poolAvgOfMedians = average(keys.map((k) => stats[k].leagueMedian));
   const poolMedianOfMin = median(keys.map((k) => stats[k].teamMin));
 
-  // 2023-only dampening, added 2026-08-27 per Troy's direct instruction:
-  // League Strength wasn't built until last season, so it was never
-  // validated/calibrated against a season as old as 2023 before being
-  // retrofit onto it via the historical backfill — same formula, same
-  // divisors, un-tuned for that year's raw scale. Troy confirmed the
-  // underlying pattern isn't real (SWAC is one of the higher-scoring
-  // leagues, not a weak one) and asked for exactly this: take medMaxPM's
-  // and leagueMedian's ALREADY-COMPUTED term values for 2023 and scale
-  // each by 0.1 — then, same session, extended the same ×0.1 to teamMax
-  // for 2023 too, once he asked what that term was and decided it should
-  // get the same treatment. d/avgMaxPM/teamMin stay untouched — Troy
-  // hasn't asked for those, and d/teamMax/teamMin/avgMaxPM already divide
-  // by 100 (vs. 20 for medMaxPM/leagueMedian), so they were never the
-  // ones blowing 2023's range out in the first place. Deliberately scoped
-  // to year === 2023 only — 2024/2025 already read sane (2025: -6.81 to
-  // +8.26) and must keep scoring exactly as before; the live/current-
-  // season caller doesn't pass a year at all, so it's unaffected by
-  // construction.
-  const historicalTermDampening = year === 2023 ? 0.1 : 1;
-
+  // The 2023-only x0.1 dampening (2026-08-27) was removed 2026-12-24 (#61,
+  // #62). 2023's +19 to -39 range came from its data, not the formula: IVY,
+  // SWAC, GLIAC and FLHS had 14 weeks of points against 18 elsewhere. On 17
+  // weeks for every league the same formula gives about -8 to +6.
   const out = {};
   keys.forEach((k) => {
     const s = stats[k];
@@ -2878,12 +2974,12 @@ function scoreConferencePool(rowsByTier, poolKeys, year) {
     // exact same six expressions in the exact same order as before this
     // change — confirmed byte-identical against the prior single-
     // expression form on mock data before shipping. NOT a formula change
-    // (the 2023 dampening above IS a real, deliberate, year-scoped one).
+    // (the 2023-only dampening that used to sit here is gone, see above).
     const termD = (s.d - poolMedianD) / -10 / 10;
     const termAvgMaxPM = (s.avgMaxPM - poolAvgOfAvgMaxPM) / 100;
-    const termMedMaxPM = ((s.medMaxPM - poolMedianOfMedMaxPM) / 20) * historicalTermDampening;
-    const termTeamMax = ((s.teamMax - poolMedianOfMax) / 100) * historicalTermDampening;
-    const termLeagueMedian = ((s.leagueMedian - poolAvgOfMedians) / 20) * historicalTermDampening;
+    const termMedMaxPM = ((s.medMaxPM - poolMedianOfMedMaxPM) / 20);
+    const termTeamMax = ((s.teamMax - poolMedianOfMax) / 100);
+    const termLeagueMedian = ((s.leagueMedian - poolAvgOfMedians) / 20);
     const termTeamMin = (s.teamMin - poolMedianOfMin) / 100;
     const score = (termD + termAvgMaxPM + termMedMaxPM + termTeamMax + termLeagueMedian + termTeamMin) / 2; // her sheet sums all six bonus terms, then halves the total
     out[k] = {
@@ -13683,9 +13779,10 @@ export default function App() {
     console.warn(`Week-17 lock: none saved for ${tKey}; removing week 18 from W-L and points (Max PF and FAAB still include it)`);
     return rankStandingsRows(removeWeek18(rows, await j(`${SLEEPER}/league/${leagueId}/matchups/18`)));
   };
-  // A past season's rows, if that season was locked. 2023-2025 never were.
+  // A past season's rows on 17 weeks, if that season has a saved lock.
+  // 2023-2025 get theirs from the Engine Room button (#62); 2022 has none.
   const applyPastLock = async (rows, year, tKey) => {
-    if (!(year >= 2026)) return rows;
+    if (!(year >= 2023)) return rows;
     const lock = await loadSeasonLock(year);
     const stored = lock && lock.tiers && lock.tiers[tKey];
     return stored ? rankStandingsRows(applySeasonLock(rows, stored)) : rows;
@@ -13861,7 +13958,10 @@ export default function App() {
       if (isSettled) {
         try {
           const stored = await getWeeklyResult(tierKeyArg, year, week);
-          if (stored && (year < CURRENT_SEASON || stored.settled === true)) {
+          // 2023 USFL/XFL docs saved before the league ids were swapped back
+          // (#62) hold the other league's games; those lack the flag too.
+          const swapped2023 = year === 2023 && (tierKeyArg === "USFL" || tierKeyArg === "XFL");
+          if (stored && ((year < CURRENT_SEASON && !swapped2023) || stored.settled === true)) {
             setWeeklyResultsCache((c) => ({ ...c, [cacheKey]: stored }));
             return stored;
           }
@@ -13889,7 +13989,7 @@ export default function App() {
         if (year === CURRENT_SEASON) detect300(pairs, tierKeyArg, year, week);
         const result = { tierKey: tierKeyArg, year, week, pairs };
         setWeeklyResultsCache((c) => ({ ...c, [cacheKey]: result }));
-        if (isSettled) setWeeklyResult(tierKeyArg, year, week, year === CURRENT_SEASON ? { ...result, settled: true } : result).catch(() => {});
+        if (isSettled) setWeeklyResult(tierKeyArg, year, week, year === CURRENT_SEASON || year === 2023 ? { ...result, settled: true } : result).catch(() => {});
         return result;
       } catch (e) {
         return null;
@@ -14013,7 +14113,7 @@ export default function App() {
   // up here too. rosterId is the reliable join key either way; flagging
   // this now rather than presenting backfilled names as already-verified.
   const sweepStreakBonuses = useCallback(
-    async (tierKeyArg, leagueId, year, throughWeek) => {
+    async (tierKeyArg, leagueId, year, throughWeek, replaceAll = false) => {
       const resultsByRoster = {}; // rosterId -> ordered ["W"|"L"|"T", ...]
       const nameByRoster = {}; // rosterId -> {coach, team}, from the latest week seen
 
@@ -14034,6 +14134,7 @@ export default function App() {
       }
 
       const writes = [];
+      const entries = [];
       Object.entries(resultsByRoster).forEach(([rosterId, results]) => {
         const { weekly } = computeStreakBonuses(results);
         const name = nameByRoster[rosterId] || {};
@@ -14050,6 +14151,7 @@ export default function App() {
             streakLength: w.streakLength,
             bonus: w.bonus,
           };
+          if (replaceAll) { entries.push(entry); return; }
           writes.push(
             addStreakBonusEntry(tierKeyArg, year, w.week, Number(rosterId), entry).then((local) => {
               if (local) setStreakBonusesLive(local);
@@ -14058,6 +14160,13 @@ export default function App() {
         });
       });
       await Promise.all(writes);
+      // replaceAll (admin only): also deletes this tier-year's docs that the
+      // recompute no longer produces, and returns the fresh entries.
+      if (replaceAll) {
+        if (!complete) throw new Error(`Streaks: couldn't read every ${tierKeyArg} ${year} week`);
+        await replaceStreakBonusesForTierYear(tierKeyArg, year, entries);
+        return entries;
+      }
       return complete;
     },
     [getWeeklyResultCached]
@@ -14366,8 +14475,8 @@ export default function App() {
     }
     return {
       scores: {
-        ...scoreConferencePool(rowsByTier, ALLIANCE_POOL, year),
-        ...scoreConferencePool(rowsByTier, PRO_POOL, year),
+        ...scoreConferencePool(rowsByTier, ALLIANCE_POOL),
+        ...scoreConferencePool(rowsByTier, PRO_POOL),
       },
       rowsByTier,
     };
@@ -14385,6 +14494,7 @@ export default function App() {
     try {
       for (const year of [2023, 2024, 2025]) {
         try {
+          if (!(await loadSeasonLock(year))) throw new Error("run the 17-week correction first");
           const { scores } = await computeHistoricalConferenceStrength(year);
           for (const [tierKey, { score, poolSize }] of Object.entries(scores)) {
             await writeConferenceStrengthHistoricalEntry(tierKey, year, { tierKey, year, score, poolSize }).then((local) => {
@@ -14434,14 +14544,21 @@ export default function App() {
   // graceful-degradation behavior 2024/2025 already had before their own
   // strength data existed; re-running this after the strength backfill
   // picks it up with no separate fix needed.
-  const runSeasonCPFinalLock = useCallback(async () => {
+  // `fresh` (from the 17-week correction below) carries values computed in the
+  // same click, which this closure's state can't see yet:
+  // { strength: {year: {tier: score}}, xPoints: {year: {tier: [entries]}},
+  //   streaks: {year: {tier: [entries]}} }.
+  const lockSeasonCP = async (fresh = {}, onProgress) => {
+    const result = { written: 0, failed: [] };
     setCpLockRunning(true);
     try {
       for (const year of [2023, 2024, 2025]) {
         for (const [tierKey, leagueId] of Object.entries(LEAGUE_HISTORY[year] || {})) {
           const order = HISTORICAL_FINAL_ORDER[year] && HISTORICAL_FINAL_ORDER[year][tierKey];
           if (!order) continue; // no confirmed final placement yet — can't compute Place, skip rather than lock an incomplete record
+          if (onProgress) onProgress(`Locking ${tierKey} ${year}`);
           try {
+            if (!(await loadSeasonLock(year))) throw new Error(`no 17-week lock saved for ${year}`);
             const [users, rosters] = await Promise.all([
               j(`${SLEEPER}/league/${leagueId}/users`),
               j(`${SLEEPER}/league/${leagueId}/rosters`),
@@ -14451,8 +14568,9 @@ export default function App() {
 
             for (let i = 0; i < order.length; i++) {
               const place = i + 1;
-              const row = findRowByName(rows, order[i]);
+              const row = rowForFinalPlace(rows, year, tierKey, place, order[i]);
               if (!row || row.rosterId == null) {
+                result.failed.push(`${tierKey} ${year} #${place}`);
                 console.error(`Season CP lock: no roster match for "${order[i]}" in ${tierKey} ${year}`);
                 continue;
               }
@@ -14467,7 +14585,8 @@ export default function App() {
               // above — streak bonuses AND the award bonuses. Missing the
               // second one here would lock a total that disagrees with the
               // number the Coaches tab shows all season.
-              const rosterEntries = [...streakBonusesLive, ...xPointsLive].filter(
+              const pick = (src, live) => (src && src[year] && src[year][tierKey]) || live;
+              const rosterEntries = [...pick(fresh.streaks, streakBonusesLive), ...pick(fresh.xPoints, xPointsLive)].filter(
                 (b) => b.conf === tierKey && b.year === year && Number(b.rosterId) === Number(row.rosterId)
               );
               const xPointsTotal = rosterEntries.reduce((sum, b) => sum + (b.bonus || 0), 0);
@@ -14480,7 +14599,8 @@ export default function App() {
               const ptsMaxRatio = row.maxPts > 0 ? row.pts / row.maxPts : 1;
 
               const strengthEntry = conferenceStrengthHistorical.find((s) => s.tierKey === tierKey && s.year === year);
-              const leagueStrengthCP = strengthEntry ? strengthEntry.score : null;
+              const freshScore = fresh.strength && fresh.strength[year] && fresh.strength[year][tierKey];
+              const leagueStrengthCP = freshScore != null ? freshScore : strengthEntry ? strengthEntry.score : null;
 
               const pending = [];
               // Only a tier that HAS a pool can be missing a League Strength
@@ -14514,8 +14634,10 @@ export default function App() {
               await writeSeasonCPFinalEntry(tierKey, year, row.rosterId, entry).then((local) => {
                 if (local) setSeasonCPFinal(local);
               });
+              result.written++;
             }
           } catch (e) {
+            result.failed.push(`${tierKey} ${year}`);
             console.error(`Season CP lock failed for ${tierKey} ${year}`, e);
           }
         }
@@ -14523,7 +14645,86 @@ export default function App() {
     } finally {
       setCpLockRunning(false);
     }
-  }, [streakBonusesLive, xPointsLive, manualPenalties, conferenceStrengthHistorical]);
+    return result;
+  };
+  const runSeasonCPFinalLock = () => lockSeasonCP();
+
+  // ── 2023-2025 onto 17 weeks (2026-12-24, #62) ──
+  // One click, in dependency order: save each season's week-17 lock, redo the
+  // 2023 USFL/XFL streaks and 2023 X Points (their league ids were swapped),
+  // then League Strength, then the Season CP lock. Stops at the first step
+  // that fails, before anything depending on it. Safe to run again.
+  const [fix17Running, setFix17Running] = useState(false);
+  const [fix17Status, setFix17Status] = useState("");
+  const run17WeekFix = async () => {
+    setFix17Running(true);
+    try {
+      const years = [2023, 2024, 2025];
+      setFix17Status("Loading player positions…");
+      const players = await j(`${SLEEPER}/players/nfl`);
+      const positionsOf = (id) => {
+        const p = players[id];
+        return p ? p.fantasy_positions || [p.position] : [];
+      };
+      const fresh = { strength: {}, xPoints: {}, streaks: { 2023: {} } };
+      for (const year of years) {
+        const tiers = {};
+        for (const [tKey, leagueId] of Object.entries(LEAGUE_HISTORY[year])) {
+          setFix17Status(`Weeks 1–17: ${tKey} ${year}`);
+          const [users, rosters, league, moves] = await Promise.all([
+            j(`${SLEEPER}/league/${leagueId}/users`),
+            j(`${SLEEPER}/league/${leagueId}/rosters`),
+            j(`${SLEEPER}/league/${leagueId}`),
+            j(`${SLEEPER}/league/${leagueId}/transactions/18`),
+          ]);
+          const rows = buildStandings(users, rosters, leagueId, tKey, false);
+          const counted = gamesOf(rows[0]);
+          const need = counted > X_SEASON_WEEKS ? [X_FINAL_WEEK] : Array.from({ length: X_SEASON_WEEKS - counted }, (_, i) => counted + 1 + i);
+          const weeks = {};
+          for (const wk of need) weeks[wk] = await j(`${SLEEPER}/league/${leagueId}/matchups/${wk}`);
+          const records = Object.fromEntries(rosters.map((t) => [t.roster_id, ((t.metadata && t.metadata.record) || "").toUpperCase().replace(/[^WLT]/g, "")]));
+          const spent = {};
+          (moves || []).forEach((t) => {
+            const bid = t.status === "complete" && t.settings && t.settings.waiver_bid;
+            if (bid) spent[t.roster_ids[0]] = (spent[t.roster_ids[0]] || 0) + bid;
+          });
+          const fixed = rowsAt17Weeks(rows, weeks, records, spent, league.roster_positions, positionsOf);
+          if (!fixed.length || fixed.some((r) => gamesOf(r) !== X_SEASON_WEEKS)) throw new Error(`${tKey} ${year} didn't come out at 17 games`);
+          tiers[tKey] = seasonLockSnapshot(fixed);
+        }
+        await saveSeasonLock(year, { tiers, savedAt: Date.now() });
+        delete seasonLockCacheRef.current[year];
+      }
+      for (const tKey of ["USFL", "XFL"]) {
+        setFix17Status(`Streaks: ${tKey} 2023`);
+        fresh.streaks[2023][tKey] = await sweepStreakBonuses(tKey, LEAGUE_HISTORY[2023][tKey], 2023, X_SEASON_WEEKS, true);
+      }
+      fresh.xPoints[2023] = await sweepXPointsAwards(2023, X_SEASON_WEEKS, (label) => setFix17Status(`X Points: ${label}`));
+      for (const year of years) {
+        setFix17Status(`League Strength ${year}`);
+        const { scores } = await computeHistoricalConferenceStrength(year);
+        if (Object.keys(scores).length !== ALLIANCE_POOL.length + PRO_POOL.length) throw new Error(`League Strength ${year} is missing a league`);
+        fresh.strength[year] = {};
+        for (const [tierKey, { score, poolSize }] of Object.entries(scores)) {
+          fresh.strength[year][tierKey] = score;
+          const local = await writeConferenceStrengthHistoricalEntry(tierKey, year, { tierKey, year, score, poolSize });
+          if (local) setConferenceStrengthHistorical(local);
+        }
+      }
+      const { written, failed } = await lockSeasonCP(fresh, setFix17Status);
+      setStandingsCache((c) => {
+        // Drop past seasons loaded before the fix so Standings re-reads them.
+        const past = new Set(years.flatMap((y) => Object.values(LEAGUE_HISTORY[y])));
+        return Object.fromEntries(Object.entries(c).filter(([id]) => !past.has(id)));
+      });
+      setFix17Status(failed.length ? `Finished with problems: ${written} locked, failed ${failed.slice(0, 5).join(", ")}` : `Done. ${written} coach-seasons locked on 17 weeks.`);
+    } catch (e) {
+      console.error("17-week correction failed", e);
+      setFix17Status(`Stopped: ${e.message}. Nothing after that step ran; safe to click again.`);
+    } finally {
+      setFix17Running(false);
+    }
+  };
 
   // ── club4000Historical team-name corrections (2026-08-26) — DONE ──
   // Confirmed by Troy against real Firestore: all 6 entries fixed
@@ -16145,7 +16346,7 @@ export default function App() {
     // to HISTORICAL_FINAL_ORDER (the same end-of-season step already done
     // for every past year), this picks up the real number automatically —
     // no code change needed at that point.
-    const confirmedPlace = dirEntry ? confirmedPlaceFor(CURRENT_SEASON, dirEntry.tierKey, dirEntry.team) : null;
+    const confirmedPlace = dirEntry ? confirmedPlaceFor(CURRENT_SEASON, dirEntry.tierKey, dirEntry.team, dirEntry.rosterId) : null;
     const placeComponent = confirmedPlace != null ? cpForPlace(dirEntry.tierKey, confirmedPlace) : 0;
     const subtotal =
       winPoints +
@@ -16684,7 +16885,7 @@ export default function App() {
   // Built to investigate Troy's report that the 16-team Alliance tiers
   // ranged +16 to -38 instead of the intended ±10 for 2023 (while USFL/XFL,
   // the 2-tier Pro pool, looked fine) — that investigation led to the
-  // 2023-only historicalTermDampening in scoreConferencePool above. Troy
+  // 2023-only dampening in scoreConferencePool (removed 2026-12-24). Troy
   // then asked to KEEP this tool permanently in Engine Room, not retire it
   // the usual "build → confirm → remove" way every other one-off
   // investigative tool in this project follows — he wants to watch the
@@ -18004,7 +18205,7 @@ export default function App() {
                           <ol className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-sm" style={{ fontFamily: "'IBM Plex Mono', monospace" }}>
                             {g.finalOrder.map((name, i) => {
                               const place = g.startRank + i;
-                              const row = findRowByName(rows, name);
+                              const row = rowForFinalPlace(rows, standingsSeason, tierKey, place, name);
                               const isLast = g.fired && i === g.finalOrder.length - 1;
                               return (
                                 <li key={place} className="flex items-center gap-2 px-2 py-1 rounded-sm" style={{ background: isLast ? "rgba(196,74,58,0.12)" : "transparent" }}>
@@ -19759,7 +19960,7 @@ export default function App() {
                     winners (+5), 8-team conference winners (+7), 16-team conference winners (+10), each
                     title-run playoff win (+3), and an undefeated season (+50). Winners are decided on
                     regular-season record only — week 13 for NFL/USFL/XFL, week 14 for the 16-team leagues —
-                    and points totals cover weeks 1–17. Undefeated is the one rule that includes week 18.
+                    and points totals and undefeated (17-0) cover weeks 1–17.
                     Safe to re-click: each tier/year is reconciled, not appended to. Re-run the lock button
                     below afterwards so completed seasons pick the new totals up.
                   </div>
@@ -19782,6 +19983,31 @@ export default function App() {
                     <span style={{ marginLeft: 10, fontSize: 11, color: C.slate, fontFamily: "'IBM Plex Mono', monospace" }}>
                       {xPointsSweepStatus}
                     </span>
+                  )}
+                </div>
+                <div style={{ margin: "16px 0", padding: 12, border: `1px solid ${C.gold}`, borderRadius: 6 }}>
+                  <div style={{ fontSize: 12, color: C.slate, marginBottom: 8 }}>
+                    Puts 2023, 2024 and 2025 on weeks 1–17 (Standings, League Strength and Season CP) and re-locks
+                    all 696 coach-seasons. Takes a few minutes; keep this tab open. Safe to run again. It replaces
+                    the two buttons below for these years.
+                  </div>
+                  <button
+                    onClick={run17WeekFix}
+                    disabled={fix17Running || !(xPointsLoaded && streakBonusesLoaded && manualPenaltiesLoaded)}
+                    style={{
+                      padding: "8px 14px",
+                      borderRadius: 4,
+                      border: `1px solid ${C.gold}`,
+                      background: fix17Running ? "transparent" : C.gold,
+                      color: fix17Running ? C.slate : C.ink,
+                      fontWeight: 600,
+                      cursor: fix17Running ? "default" : "pointer",
+                    }}
+                  >
+                    {fix17Running ? "Running…" : "Correct 2023–2025 to 17 weeks"}
+                  </button>
+                  {fix17Status && (
+                    <div style={{ marginTop: 8, fontSize: 11, color: C.slate, fontFamily: "'IBM Plex Mono', monospace" }}>{fix17Status}</div>
                   )}
                 </div>
                 <div style={{ margin: "16px 0", padding: 12, border: `1px dashed ${C.line}`, borderRadius: 6 }}>
@@ -19964,7 +20190,7 @@ export default function App() {
                 </div>
                 {/* League Strength term breakdown — built 2026-08-27 to investigate
                     Troy's "16-team tiers ±38 instead of ±10" report (which led to
-                    the 2023-only historicalTermDampening in scoreConferencePool),
+                    a 2023-only adjustment, since removed: see mistakes.md #61),
                     kept permanently at his request afterward so he can watch the
                     six terms move as the season plays out, not just re-check a
                     past incident. Styled like the other permanent Engine Room
