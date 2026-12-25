@@ -788,12 +788,30 @@ const SHEET_TIER_ALIASES = { BIG10: "TEN", BIG12: "BIG XII", "Sun Belt": "SUN" }
 // itself. Same naming convention CAREER_STATS already uses for its own
 // "name int" keys, just without the trailing digits there.
 // Coaches-tab row colours, matching Troy's spreadsheet (2026-12-24): interim
-// yellow, Legacy purple. Fixed, not part of the rotating accent theme.
+// yellow, Legacy purple; rookies (column I) green, 2026-12-25. Fixed, not part of the rotating accent theme.
 const SEAT_STYLES = {
   int: { label: "Interim", color: "#F5D547", row: "rgba(245,213,71,0.13)" },
   l: { label: "Legacy", color: "#B79CF2", row: "rgba(150,110,235,0.20)" },
+  rookie: { label: "Rookie", color: "#7BE0A3", row: "rgba(87,190,125,0.15)" },
 };
 const isInterimTag = (coachName) => /\bint\d*$/i.test((coachName || "").trim());
+// Puts the sheet's coach names (with their int/L tags) on standings rows, and
+// its team names on rosters Sleeper has none for. Used both when the sheet
+// arrives after the standings and when standings finish loading after the
+// sheet. Until 2026-12-25 (#67) only "—" coaches were caught up, so whenever
+// Sleeper answered first "PwnRangr int5" stayed "PwnRangr" for the whole visit.
+const withSheetNames = (rows, tierKey, tags, teamNames) => {
+  let changed = false;
+  const next = rows.map((r) => {
+    const key = `${tierKey}:${r.rosterId}`;
+    const coach = tags[key] && tags[key] !== r.coach ? tags[key] : null;
+    const team = r.team === "—" && teamNames[key] ? teamNames[key] : null;
+    if (!coach && !team) return r;
+    changed = true;
+    return { ...r, ...(coach ? { coach } : {}), ...(team ? { team } : {}) };
+  });
+  return changed ? next : rows;
+};
 const isLegacySeat = (coachName, status) => /\sl\d*$/i.test((coachName || "").trim()) || /^legacy/i.test(status || "");
 // The sheet's "PLAYOFF contract" status: keeps the team only by making the playoffs.
 const isPlayoffContract = (status) => /playoff\s*contract/i.test(status || "");
@@ -13624,14 +13642,8 @@ export default function App() {
         const rows = next[id];
         if (!rows) return;
         let rowsChanged = false;
-        const patchedRows = rows.map((r) => {
-          const sheetKey = `${tKey}:${r.rosterId}`;
-          const betterTeam = r.team === "—" ? sheetTeamNames[sheetKey] : null;
-          const betterCoach = r.coach === "—" ? coachTagsByRosterKey[sheetKey] : null;
-          if (!betterTeam && !betterCoach) return r;
-          rowsChanged = true;
-          return { ...r, ...(betterTeam ? { team: betterTeam } : {}), ...(betterCoach ? { coach: betterCoach } : {}) };
-        });
+        const patchedRows = withSheetNames(rows, tKey, coachTagsByRosterKey, sheetTeamNames);
+        rowsChanged = patchedRows !== rows;
         if (rowsChanged) {
           next[id] = patchedRows;
           changed = true;
@@ -13878,6 +13890,7 @@ export default function App() {
         detect300(pairs, tKey, CURRENT_SEASON, week);
       } catch (e) {}
     }
+    if (isCurrentSeason && tKey) rows = withSheetNames(rows, tKey, coachTagsByRosterKeyRef.current, sheetTeamNamesRef.current);
     setStandingsCache((c) => ({ ...c, [leagueId]: rows }));
   }, []);
 
@@ -16577,18 +16590,24 @@ export default function App() {
       // sheet's status column for a Legacy coach whose name has no L tag.
       const family = dirEntry ? coachTagFamily(dirEntry.name) : "plain";
       const sheetStatus = dirEntry ? sheetStatusByRosterKey[`${dirEntry.tierKey}:${dirEntry.rosterId}`] || "" : "";
-      const seatType = family !== "plain" ? family : /^legacy/i.test(sheetStatus) ? "l" : null;
-      // An interim with no career on file is a one-year deal, so its W-L is
-      // this season's (what the sheet shows for it too).
+      const seatType = family !== "plain" ? family : /^legacy/i.test(sheetStatus) ? "l" : /^rookie/i.test(sheetStatus) ? "rookie" : null;
+      // No career on file (one-year interim, rookie, new Legacy seat): W-L,
+      // Win % and Career PF are this season's, as on the sheet.
       const noRecord = !(parseNum(wStr) + parseNum(lStr) > 0) || !(num0(s["Career CP"]) > 0);
-      const seasonRecord = seatType === "int" && noRecord && dirEntry.w + dirEntry.l > 0;
+      const seasonRecord = Boolean(dirEntry) && noRecord && dirEntry.w + dirEntry.l > 0;
+      // A rookie's career IS this season, so Career CP shows Season CP (Troy,
+      // 2026-12-25). Display only: Career Bonus stays 0, or the season would
+      // count twice in Promotion Score.
+      const cpOnFile = parseNum(s["Career CP"]);
+      const rookieCareer = seatType === "rookie" && !(cpOnFile > 0);
       return {
         seatType,
         seasonRecord,
         name: dirEntry ? dirEntry.name : lowerName,
         team: chosen.team,
         tierKey: chosen.tierKey,
-        cp: parseNum(s["Career CP"]),
+        cp: rookieCareer ? currentCP : cpOnFile,
+        cpOnFile,
         careerAvgCp: parseNum(s["Career Avg CP"]),
         careerBonus,
         promotionScore,
@@ -16607,7 +16626,7 @@ export default function App() {
         wins: seasonRecord ? dirEntry.w : parseNum(wStr),
         losses: seasonRecord ? dirEntry.l : parseNum(lStr),
         winPct: seasonRecord ? (100 * dirEntry.w) / (dirEntry.w + dirEntry.l) : parseNum(s["Win %"]),
-        totalPts: parseNum(s["Total Points"]),
+        totalPts: seasonRecord ? dirEntry.pts : parseNum(s["Total Points"]),
         record: seasonRecord ? `${dirEntry.w}-${dirEntry.l}` : s["Record"],
         maxPts: dirEntry ? dirEntry.maxPts : undefined,
         rosterId: dirEntry ? dirEntry.rosterId : undefined,
@@ -18547,8 +18566,8 @@ export default function App() {
               Season CP is a live running total for {CURRENT_SEASON}, starting at 0 — hover a value with a dotted underline
               to see what's behind it. A grayed-out name with a RET tag means no live team resolved for that coach this
               season — career data is on file, but Season CP and Promotion Score can't be computed without a current team.
-              Interim and Legacy coaches count as separate coaches from the same name without a tag. An interim with no
-              career on file is on a one-year deal and shows this season's W–L and Win %.
+              Interim and Legacy coaches count as separate coaches from the same name without a tag. A coach with no
+              earlier seasons on file shows this season's W–L, Win % and points, and a rookie's Career CP is their Season CP.
             </p>
             <div className="flex items-center gap-2 mb-3 flex-wrap">
               <input
@@ -18565,7 +18584,7 @@ export default function App() {
                 </span>
               )}
               <span className="flex items-center gap-4 ml-auto text-xs" style={{ color: C.slate }}>
-                {["int", "l"].map((k) => (
+                {["int", "l", "rookie"].map((k) => (
                   <span key={k} className="flex items-center gap-1.5">
                     <span
                       aria-hidden="true"
@@ -18737,7 +18756,7 @@ export default function App() {
                                 (Career Avg CP {r.careerAvgCp === -Infinity ? "—" : fmt(r.careerAvgCp)})
                               </div>
                               <div className="text-xs mb-1 pl-2" style={{ color: C.slate }}>
-                                (Career CP Tot {r.cp === -Infinity ? "—" : fmt(r.cp)})
+                                (Career CP Tot {r.cpOnFile === -Infinity ? "—" : fmt(r.cpOnFile)})
                               </div>
                             </span>
                           </span>
@@ -18817,7 +18836,7 @@ export default function App() {
                       </td>
                       <td
                         className="px-3 py-2 text-center whitespace-nowrap"
-                        title={r.seasonRecord ? `${CURRENT_SEASON} record (one-year interim deal)` : undefined}
+                        title={r.seasonRecord ? `${CURRENT_SEASON} record (no earlier seasons on file)` : undefined}
                       >
                         {r.record === "—" || !r.record ? (
                           "—"
