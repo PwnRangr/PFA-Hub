@@ -1108,7 +1108,6 @@ const CAREER_STATS = {
   "ziplocbaggins l": [{ "tierKey": "BIG XII", "team": "Baylor Bears", "stats": { "Career CP": "780.47", "Career Avg CP": "195.12", "Record": "46-22", "Win %": "67.6%", "Total Points": "14347.90", "Avg Pts / Season": "205.37", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "2", "League Low Score": "1", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "7" } }],
   // 2026-12-24 (#65): tagged seats with a history of their own on the Admin
   // sheet. 2026 is taken back out of W-L and points, as for everyone here.
-  "dirtybyrd30 int22": [{"tierKey": "USFL", "team": "Chicago Blitz", "stats": {"Career CP": "811.22", "Career Avg CP": "202.80", "Record": "50-18", "Win %": "73.5%", "Total Points": "16752.30", "Avg Pts / Season": "239.39", "Alliance High Score": "2", "Alliance Low Score": "4", "League High Score": "12", "League Low Score": "4", "Best Manager": "2", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "4"}}],
   "thecoach92": [{"tierKey": "XFL", "team": "San Francisco Demons", "stats": {"Career CP": "178.68", "Career Avg CP": "44.67", "Record": "15-19", "Win %": "44.1%", "Total Points": "6447.95", "Avg Pts / Season": "184.61", "Alliance High Score": "0", "Alliance Low Score": "7", "League High Score": "1", "League Low Score": "7", "Best Manager": "-4", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "1"}}],
   "butterfield int": [{"tierKey": "SOCO", "team": "Tennessee State Tigers", "stats": {"Career CP": "240.20", "Career Avg CP": "60.05", "Record": "19-15", "Win %": "55.9%", "Total Points": "6908.25", "Avg Pts / Season": "197.20", "Alliance High Score": "0", "Alliance Low Score": "1", "League High Score": "1", "League Low Score": "1", "Best Manager": "3", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "0"}}],
   "spacebarracecar l1": [{"tierKey": "SOCO", "team": "Citadel Bulldogs", "stats": {"Career CP": "314.57", "Career Avg CP": "78.64", "Record": "21-13", "Win %": "61.8%", "Total Points": "7822.95", "Avg Pts / Season": "224.26", "Alliance High Score": "1", "Alliance Low Score": "0", "League High Score": "8", "League Low Score": "0", "Best Manager": "-1", "Conference Wins": "0", "Division Wins": "0", "Playoff Wins": "2"}}],
@@ -3492,6 +3491,20 @@ function TrophyBadges({ name, size = 14, trophies: allTrophies }) {
 // ── Coach Profile popup: current team + conference are always shown (from
 // the same Sleeper data as the directory); career stats show once CAREER_
 // STATS has an entry for this coach, otherwise a plain "not in yet" note.
+// CAREER_STATS stops at the end of last season; the Admin sheet's career W-L
+// and points include this one (Troy, 2026-12-25: PwnRangr L2 is 19-13, not
+// 7-10). Adds a live coachDirectory entry's season on top. Career CP is left
+// alone: on the sheet it doesn't move until the season is locked.
+// WHEN CAREER_STATS IS NEXT REFRESHED, it must again exclude CURRENT_SEASON.
+const careerWithSeason = (stats, live) => {
+  const num = (v) => parseFloat(String(v ?? "").replace(/[,%]/g, "")) || 0;
+  const [w0, l0] = String((stats && stats["Record"]) || "").split("-").map(num);
+  const wins = (w0 || 0) + ((live && live.w) || 0);
+  const losses = (l0 || 0) + ((live && live.l) || 0);
+  const points = num(stats && stats["Total Points"]) + ((live && live.pts) || 0);
+  return { wins, losses, points, games: wins + losses, winPct: wins + losses ? (100 * wins) / (wins + losses) : null };
+};
+
 function CoachProfileModal({ coach, onClose, coachTrophies }) {
   if (!coach) return null;
   const isCurrentSeason = Boolean(coach.currentStats);
@@ -3501,7 +3514,17 @@ function CoachProfileModal({ coach, onClose, coachTrophies }) {
   // different records per league, and showing the wrong one would be
   // actively misleading, not just imprecise.
   const match = entries.find((e) => e.tierKey === coach.tierKey);
-  const stats = isCurrentSeason ? coach.currentStats : match ? match.stats : null;
+  const career = careerWithSeason(match && match.stats, coach);
+  const stats = isCurrentSeason
+    ? coach.currentStats
+    : match || career.games
+    ? {
+        ...(match ? match.stats : {}),
+        ...(career.games
+          ? { Record: `${career.wins}-${career.losses}`, "Win %": `${career.winPct.toFixed(1)}%`, "Total Points": career.points.toFixed(2) }
+          : {}),
+      }
+    : null;
   return (
     <div
       onClick={onClose}
@@ -16327,6 +16350,12 @@ export default function App() {
 
   const [coachSort, setCoachSort] = useState({ key: "promotionScore", dir: "desc" });
   const [coachSearch, setCoachSearch] = useState("");
+  // Coaches tab: show only interims, Legacy or rookies (2026-12-25, #69), for
+  // the Rookie and Interim of the Year trophies. Picking one ranks by Season
+  // CP, this season's work alone; showing everyone goes back to the sort that
+  // was there before.
+  const [coachSeatFilter, setCoachSeatFilter] = useState(null);
+  const sortBeforeSeatFilterRef = useRef(null);
 
   // {tierKey_year_rosterId -> total} — summed once here rather than
   // re-scanning streakBonusesLive/manualPenalties inside allCoachesTable's
@@ -16591,10 +16620,9 @@ export default function App() {
       const family = dirEntry ? coachTagFamily(dirEntry.name) : "plain";
       const sheetStatus = dirEntry ? sheetStatusByRosterKey[`${dirEntry.tierKey}:${dirEntry.rosterId}`] || "" : "";
       const seatType = family !== "plain" ? family : /^legacy/i.test(sheetStatus) ? "l" : /^rookie/i.test(sheetStatus) ? "rookie" : null;
-      // No career on file (one-year interim, rookie, new Legacy seat): W-L,
-      // Win % and Career PF are this season's, as on the sheet.
-      const noRecord = !(parseNum(wStr) + parseNum(lStr) > 0) || !(num0(s["Career CP"]) > 0);
-      const seasonRecord = Boolean(dirEntry) && noRecord && dirEntry.w + dirEntry.l > 0;
+      // Career W-L, Win % and points include this season, as on the sheet.
+      const career = careerWithSeason(s, dirEntry);
+      const firstSeason = Boolean(dirEntry) && career.games > 0 && !(parseNum(wStr) + parseNum(lStr) > 0);
       // A rookie's career IS this season, so Career CP shows Season CP (Troy,
       // 2026-12-25). Display only: Career Bonus stays 0, or the season would
       // count twice in Promotion Score.
@@ -16602,7 +16630,7 @@ export default function App() {
       const rookieCareer = seatType === "rookie" && !(cpOnFile > 0);
       return {
         seatType,
-        seasonRecord,
+        firstSeason,
         name: dirEntry ? dirEntry.name : lowerName,
         team: chosen.team,
         tierKey: chosen.tierKey,
@@ -16623,11 +16651,11 @@ export default function App() {
         faabRemaining,
         placeComponent,
         confirmedPlace,
-        wins: seasonRecord ? dirEntry.w : parseNum(wStr),
-        losses: seasonRecord ? dirEntry.l : parseNum(lStr),
-        winPct: seasonRecord ? (100 * dirEntry.w) / (dirEntry.w + dirEntry.l) : parseNum(s["Win %"]),
-        totalPts: seasonRecord ? dirEntry.pts : parseNum(s["Total Points"]),
-        record: seasonRecord ? `${dirEntry.w}-${dirEntry.l}` : s["Record"],
+        wins: career.games ? career.wins : -Infinity,
+        losses: career.games ? career.losses : -Infinity,
+        winPct: career.games ? career.winPct : -Infinity,
+        totalPts: career.points > 0 ? career.points : -Infinity,
+        record: career.games ? `${career.wins}-${career.losses}` : null,
         maxPts: dirEntry ? dirEntry.maxPts : undefined,
         rosterId: dirEntry ? dirEntry.rosterId : undefined,
         // Separate from `tierKey` above on purpose: `tierKey` follows
@@ -16645,7 +16673,7 @@ export default function App() {
   }, [coachDirectory, liveCoachStats, streakTotalsByRosterKey, modifiersByRosterKey, sheetStatusByRosterKey]);
 
   const sortedCoachesTable = useMemo(() => {
-    const arr = [...allCoachesTable];
+    const arr = allCoachesTable.filter((r) => !coachSeatFilter || r.seatType === coachSeatFilter);
     const { key, dir } = coachSort;
     arr.sort((a, b) => {
       let av = a[key];
@@ -16658,7 +16686,7 @@ export default function App() {
       return dir === "asc" ? av - bv : bv - av;
     });
     return arr;
-  }, [allCoachesTable, coachSort]);
+  }, [allCoachesTable, coachSort, coachSeatFilter]);
 
   // Search highlights matches in place rather than filtering the list out —
   // Troy's ask was specifically to highlight, not hide, so the row order and
@@ -16670,6 +16698,18 @@ export default function App() {
       (r) => r.name.toLowerCase().includes(coachSearchLower) || r.team.toLowerCase().includes(coachSearchLower)
     ).length;
   }, [sortedCoachesTable, coachSearchLower]);
+
+  const pickCoachSeatFilter = (type) => {
+    if (type === coachSeatFilter || type === null) {
+      setCoachSeatFilter(null);
+      if (sortBeforeSeatFilterRef.current) setCoachSort(sortBeforeSeatFilterRef.current);
+      sortBeforeSeatFilterRef.current = null;
+      return;
+    }
+    if (!coachSeatFilter) sortBeforeSeatFilterRef.current = coachSort;
+    setCoachSeatFilter(type);
+    setCoachSort({ key: "currentCP", dir: "desc" });
+  };
 
   const toggleCoachSort = (key) => {
     setCoachSort((prev) => (prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" }));
@@ -18557,7 +18597,7 @@ export default function App() {
               </h2>
               <span className="text-xs uppercase tracking-widest" style={{ color: C.slate }}>
                 {!(xPointsLoaded && streakBonusesLoaded) ? "Loading X Points… · " : ""}
-                {allCoachesTable.length} on file
+                {coachSeatFilter ? `${sortedCoachesTable.length} of ` : ""}{allCoachesTable.length} on file
               </span>
             </div>
             <p className="text-sm mb-4" style={{ color: C.slate }}>
@@ -18566,8 +18606,8 @@ export default function App() {
               Season CP is a live running total for {CURRENT_SEASON}, starting at 0 — hover a value with a dotted underline
               to see what's behind it. A grayed-out name with a RET tag means no live team resolved for that coach this
               season — career data is on file, but Season CP and Promotion Score can't be computed without a current team.
-              Interim and Legacy coaches count as separate coaches from the same name without a tag. A coach with no
-              earlier seasons on file shows this season's W–L, Win % and points, and a rookie's Career CP is their Season CP.
+              Interim and Legacy coaches count as separate coaches from the same name without a tag. W–L, Win % and
+              Career PF include this season; Career CP doesn't until the season is final, except that a rookie's Career CP is their Season CP.
             </p>
             <div className="flex items-center gap-2 mb-3 flex-wrap">
               <input
@@ -18583,17 +18623,44 @@ export default function App() {
                   {coachSearchMatchCount} found
                 </span>
               )}
-              <span className="flex items-center gap-4 ml-auto text-xs" style={{ color: C.slate }}>
-                {["int", "l", "rookie"].map((k) => (
-                  <span key={k} className="flex items-center gap-1.5">
-                    <span
-                      aria-hidden="true"
-                      style={{ width: 16, height: 12, background: SEAT_STYLES[k].row, borderLeft: `4px solid ${SEAT_STYLES[k].color}` }}
-                    />
-                    <span style={{ color: SEAT_STYLES[k].color, fontWeight: 600 }}>{SEAT_STYLES[k].label}</span>
-                    {allCoachesTable.filter((r) => r.seatType === k).length}
-                  </span>
-                ))}
+              <span className="flex items-center gap-2 ml-auto text-xs flex-wrap" style={{ color: C.slate }}>
+                {["int", "l", "rookie"].map((k) => {
+                  const on = coachSeatFilter === k;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      aria-pressed={on}
+                      title={on ? "Show every coach" : `Show only ${SEAT_STYLES[k].label} coaches, ranked by Season CP`}
+                      onClick={() => pickCoachSeatFilter(k)}
+                      className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm"
+                      style={{
+                        cursor: "pointer",
+                        color: C.slate,
+                        background: on ? SEAT_STYLES[k].row : "transparent",
+                        border: `1px solid ${on ? SEAT_STYLES[k].color : C.line}`,
+                        opacity: coachSeatFilter && !on ? 0.6 : 1,
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{ width: 16, height: 12, background: SEAT_STYLES[k].row, borderLeft: `4px solid ${SEAT_STYLES[k].color}` }}
+                      />
+                      <span style={{ color: SEAT_STYLES[k].color, fontWeight: 600 }}>{SEAT_STYLES[k].label}</span>
+                      {allCoachesTable.filter((r) => r.seatType === k).length}
+                    </button>
+                  );
+                })}
+                {coachSeatFilter && (
+                  <button
+                    type="button"
+                    onClick={() => pickCoachSeatFilter(null)}
+                    className="px-2 py-1.5 rounded-sm"
+                    style={{ cursor: "pointer", color: C.chalk, background: "transparent", border: `1px solid ${C.line}` }}
+                  >
+                    Show all
+                  </button>
+                )}
               </span>
             </div>
             {/* Row numbers live INSIDE each row as their own first cell
@@ -18836,7 +18903,7 @@ export default function App() {
                       </td>
                       <td
                         className="px-3 py-2 text-center whitespace-nowrap"
-                        title={r.seasonRecord ? `${CURRENT_SEASON} record (no earlier seasons on file)` : undefined}
+                        title={r.firstSeason ? `${CURRENT_SEASON} record (no earlier seasons on file)` : undefined}
                       >
                         {r.record === "—" || !r.record ? (
                           "—"
