@@ -3333,7 +3333,9 @@ const COACH_TROPHIES = {
 // just enough to visually distinguish the two award categories.
 function TrophyIcon({ award, size = 14 }) {
   const isChampion = award === "League Champion";
-  const color = isChampion ? "#E8A33D" : "#8494AC";
+  // Yearly awards wear their Trophy Room colour (2026-12-26, #72).
+  const awardType = ALLIANCE_AWARD_TYPES.find((t) => t.label === award);
+  const color = isChampion ? "#E8A33D" : awardType ? awardType.color : "#8494AC";
   return isChampion ? (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-label="League Champion">
       <path d="M7 3h10v3a5 5 0 01-5 5 5 5 0 01-5-5V3z" fill={color} />
@@ -3344,7 +3346,7 @@ function TrophyIcon({ award, size = 14 }) {
       <rect x="9" y="16.5" width="6" height="2" rx="0.5" fill={color} />
     </svg>
   ) : (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-label="Coach of the Year">
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-label={award}>
       <circle cx="12" cy="9" r="6" fill={color} />
       <circle cx="12" cy="9" r="3" fill="#0B1220" opacity="0.25" />
       <path d="M9 14.5L7 21l5-2.5 5 2.5-2-6.5" fill={color} />
@@ -3470,8 +3472,28 @@ const legacyTrophiesFor = (allTrophies, name) => {
   return own.concat(extra.filter((t) => !seen.has(`${t.award}|${t.league}|${t.year}`)));
 };
 
+// Yearly award badges come from ALLIANCE_AWARDS, the Trophy Room's own list
+// (Troy, 2026-12-26, #72). coachTrophiesHistorical filed Interim and Rookie
+// wins as plain "Coach of the Year", some under another league, so its yearly
+// awards are skipped for any season the list covers. League titles still come
+// from it. Exact name only: an interim or Legacy seat is its own coach.
+const badgesFor = (allTrophies, name) => {
+  const key = (name || "").toLowerCase().trim();
+  const titles = legacyTrophiesFor(allTrophies, name).filter((t) => t.award === "League Champion" || !ALLIANCE_AWARDS[t.year]);
+  const awards = [];
+  Object.keys(ALLIANCE_AWARDS).forEach((year) =>
+    ALLIANCE_AWARD_TYPES.forEach((type) => {
+      const w = ALLIANCE_AWARDS[year][type.key];
+      if (w && w.coach.toLowerCase() === key) {
+        awards.push({ award: type.label, league: w.leagueLabel || TIER_TROPHY_LEAGUE[w.tierKey], year: Number(year) });
+      }
+    })
+  );
+  return titles.concat(awards);
+};
+
 function TrophyBadges({ name, size = 14, trophies: allTrophies }) {
-  const trophies = legacyTrophiesFor(allTrophies, name);
+  const trophies = badgesFor(allTrophies, name);
   const losses = relegationLossesFor(name);
   if (!trophies.length && !losses.length) return null;
   return (
