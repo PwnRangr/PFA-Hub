@@ -4676,6 +4676,23 @@ const awardRingColor = (base, trim) => {
   return perceivedBrightness(base) < 70 ? `color-mix(in srgb, ${base} 60%, #FFFFFF)` : base;
 };
 
+// The year and the team name wear the trim colour (Troy, 2026-12-26, #75-76), eased
+// toward white only as far as it needs to read on the shaded banner behind it
+// (Brown's maroon on brown, for one).
+// `shade` is how far the banner has darkened at that height; smaller text
+// needs a higher `contrast`.
+const awardTextColor = (base, trim, shade, contrast) => {
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const mix = (a, b, t) => a.map((v, i) => v * (1 - t) + b[i] * t);
+  const lum = (c) => c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const back = lum(mix(rgb(base), [11, 18, 32], shade));
+  let c = rgb(trim);
+  for (let t = 0.05; t <= 1 && (lum(c) + 0.05) / (back + 0.05) < contrast; t += 0.05) c = mix(rgb(trim), [255, 255, 255], t);
+  return `rgb(${c.map(Math.round).join(",")})`;
+};
+const AWARD_NOTE_GRAY = "#AEB6C4";
+
 // One hanging banner (Troy, 2026-12-26, #73): same pointed shape and Urbanist
 // lettering as the league championship banners. The team's darker colour is
 // shaded down so white text always reads; its lighter one is the trim.
@@ -4692,9 +4709,10 @@ function AwardBanner({ type, winner, year, pending, onCoach }) {
           clipPath: point, fontFamily: "'Urbanist', sans-serif", color: "#FFFFFF", textShadow: shadow,
           background: `linear-gradient(rgba(11,18,32,0.22), rgba(11,18,32,0.62)), ${base}`,
         }}>
-          <div className="w-full flex items-center justify-center px-1 text-[11px] sm:text-[12.5px] uppercase leading-tight"
-               style={{ background: type.color, color: "#0B1220", fontWeight: 800, letterSpacing: "0.03em", minHeight: 34, textShadow: "none" }}>
-            {type.label}
+          <div className="w-full px-1 py-1.5 uppercase"
+               style={{ background: `linear-gradient(rgba(11,18,32,0.6), rgba(11,18,32,0.6)), ${base}`, borderBottom: `2px solid ${trim}`, color: winner ? "#FFFFFF" : C.slate, fontFamily: "'Cinzel', Georgia, serif", fontWeight: 700, letterSpacing: "0.04em", lineHeight: 1.25 }}>
+            <div className="text-[13px] sm:text-[17px]">{type.label.replace(" of the Year", "")}</div>
+            <div className="text-[10px] sm:text-xs">of the Year</div>
           </div>
           <div className="flex items-center justify-center gap-1 sm:gap-3 pt-3 pb-2">
             <AwardCup type={type} dim={!winner} />
@@ -4713,18 +4731,18 @@ function AwardBanner({ type, winner, year, pending, onCoach }) {
                         style={{ fontFamily: "inherit", fontWeight: 800, color: "inherit", textShadow: shadow, background: "none", border: "none", padding: 0, cursor: "pointer", overflowWrap: "anywhere" }}>
                   {winner.coach}
                 </button>
-                <div className="text-[13px] sm:text-sm leading-tight" style={{ fontWeight: 700 }}>{winner.team}</div>
-                <div className="text-[11px] uppercase tracking-widest mt-1" style={{ fontWeight: 600 }}>
+                <div className="text-[13px] sm:text-sm leading-tight" style={{ fontWeight: 700, color: awardTextColor(base, trim, 0.42, 4.5) }}>{winner.team}</div>
+                <div className="text-[11px] uppercase tracking-widest mt-1" style={{ fontWeight: 600, color: AWARD_NOTE_GRAY }}>
                   {winner.leagueLabel || TIER_TROPHY_LEAGUE[winner.tierKey]}
                 </div>
                 <div className="mx-auto my-2" style={{ width: "55%", height: 3, borderRadius: 2, background: trim }} />
-                {winner.notes.map((n) => <div key={n} className="text-[11px] sm:text-[12.5px] leading-snug" style={{ fontWeight: 600, color: "#C9CFDA" }}>{n}</div>)}
+                {winner.notes.map((n) => <div key={n} className="text-[11px] sm:text-[12.5px] leading-snug" style={{ fontWeight: 600, color: AWARD_NOTE_GRAY }}>{n}</div>)}
               </>
             ) : (
               <div className="text-[11px] sm:text-[12.5px] leading-snug" style={{ color: C.slate, fontWeight: 600 }}>{pending}</div>
             )}
           </div>
-          <div className="mt-auto pt-2 text-xl sm:text-[26px] leading-none" style={{ fontWeight: 800, color: winner ? "#F6D98A" : C.slate, paddingBottom: 23 }}>{year}</div>
+          <div className="mt-auto pt-2 text-xl sm:text-[26px] leading-none" style={{ fontWeight: 800, color: winner ? awardTextColor(base, trim, 0.55, 3.5) : C.slate, paddingBottom: 23 }}>{year}</div>
         </div>
       </div>
     </div>
@@ -13501,7 +13519,7 @@ function PublicRules() {
   return (
     <div className="min-h-screen w-full" style={{ background: C.ink, color: C.chalk, fontFamily: "'Barlow', sans-serif" }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Urbanist:wght@600;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Urbanist:wght@600;700;800&family=Cinzel:wght@700&display=swap');
       `}</style>
       <header className="px-4 sm:px-6 pt-6 pb-4" style={{ borderBottom: `1px solid ${C.line}` }}>
         <div className="max-w-6xl mx-auto flex items-center gap-3">
@@ -17906,7 +17924,7 @@ export default function App() {
         </div>
       )}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Urbanist:wght@600;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Urbanist:wght@600;700;800&family=Cinzel:wght@700&display=swap');
         ::-webkit-scrollbar { height: 6px; width: 8px; }
         ::-webkit-scrollbar-thumb { background: ${C.line}; border-radius: 3px; }
         input::placeholder, textarea::placeholder { color: ${C.slate}; opacity: 0.7; }
