@@ -16328,6 +16328,8 @@ export default function App() {
             maxPts: r.maxPts,
             playerIds: r.playerIds,
             rosterId: r.rosterId,
+            place: r.place,
+            leagueSize: tRows.length,
           });
         });
       });
@@ -16351,11 +16353,13 @@ export default function App() {
   const [coachSort, setCoachSort] = useState({ key: "promotionScore", dir: "desc" });
   const [coachSearch, setCoachSearch] = useState("");
   // Coaches tab: show only interims, Legacy or rookies (2026-12-25, #69), for
-  // the Rookie and Interim of the Year trophies. Picking one ranks by Season
-  // CP, this season's work alone; showing everyone goes back to the sort that
-  // was there before.
+  // the Rookie and Interim of the Year trophies. Interims rank by league
+  // finish, then Season CP (Troy: how high they finish and how well they did,
+  // not strictly CP); the others by Season CP. Showing everyone goes back to
+  // the sort that was there before.
   const [coachSeatFilter, setCoachSeatFilter] = useState(null);
   const sortBeforeSeatFilterRef = useRef(null);
+  const coachSeasonView = coachSeatFilter === "int" || coachSeatFilter === "rookie";
 
   // {tierKey_year_rosterId -> total} — summed once here rather than
   // re-scanning streakBonusesLive/manualPenalties inside allCoachesTable's
@@ -16658,6 +16662,21 @@ export default function App() {
         record: career.games ? `${career.wins}-${career.losses}` : null,
         maxPts: dirEntry ? dirEntry.maxPts : undefined,
         rosterId: dirEntry ? dirEntry.rosterId : undefined,
+        // This season alone, for the Interim and Rookie lists (#70). Finish is
+        // the confirmed final place once the season's order is in, until then
+        // the league standing.
+        season: dirEntry
+          ? {
+              wins: dirEntry.w,
+              losses: dirEntry.l,
+              winPct: dirEntry.w + dirEntry.l ? (100 * dirEntry.w) / (dirEntry.w + dirEntry.l) : -Infinity,
+              totalPts: dirEntry.pts,
+              record: dirEntry.w + dirEntry.l ? `${dirEntry.w}-${dirEntry.l}` : null,
+              finish: confirmedPlace || dirEntry.place || Infinity,
+            }
+          : null,
+        finishIsFinal: Boolean(confirmedPlace),
+        leagueSize: dirEntry ? dirEntry.leagueSize : null,
         // Separate from `tierKey` above on purpose: `tierKey` follows
         // `chosen` (which can fall back to a PAST tier's stats entry when
         // there's no CAREER_STATS row for the coach's current tier yet —
@@ -16673,7 +16692,11 @@ export default function App() {
   }, [coachDirectory, liveCoachStats, streakTotalsByRosterKey, modifiersByRosterKey, sheetStatusByRosterKey]);
 
   const sortedCoachesTable = useMemo(() => {
-    const arr = allCoachesTable.filter((r) => !coachSeatFilter || r.seatType === coachSeatFilter);
+    let arr = allCoachesTable.filter((r) => !coachSeatFilter || r.seatType === coachSeatFilter);
+    // Interim and Rookie lists are about this season only: each team is its own
+    // row and career numbers give way to this year's. Season CP first, so it
+    // breaks ties under any other sort.
+    if (coachSeasonView) arr = arr.map((r) => ({ ...r, ...r.season })).sort((a, b) => b.currentCP - a.currentCP);
     const { key, dir } = coachSort;
     arr.sort((a, b) => {
       let av = a[key];
@@ -16686,7 +16709,7 @@ export default function App() {
       return dir === "asc" ? av - bv : bv - av;
     });
     return arr;
-  }, [allCoachesTable, coachSort, coachSeatFilter]);
+  }, [allCoachesTable, coachSort, coachSeatFilter, coachSeasonView]);
 
   // Search highlights matches in place rather than filtering the list out —
   // Troy's ask was specifically to highlight, not hide, so the row order and
@@ -16708,11 +16731,11 @@ export default function App() {
     }
     if (!coachSeatFilter) sortBeforeSeatFilterRef.current = coachSort;
     setCoachSeatFilter(type);
-    setCoachSort({ key: "currentCP", dir: "desc" });
+    setCoachSort(type === "int" ? { key: "finish", dir: "asc" } : { key: "currentCP", dir: "desc" });
   };
 
   const toggleCoachSort = (key) => {
-    setCoachSort((prev) => (prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" }));
+    setCoachSort((prev) => (prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "finish" ? "asc" : "desc" }));
   };
 
   // ── Manual Coach Penalties/Bonuses (Admin → Penalties tab) ──
@@ -18631,7 +18654,7 @@ export default function App() {
                       key={k}
                       type="button"
                       aria-pressed={on}
-                      title={on ? "Show every coach" : `Show only ${SEAT_STYLES[k].label} coaches, ranked by Season CP`}
+                      title={on ? "Show every coach" : `Show only ${SEAT_STYLES[k].label} coaches, ranked by ${k === "int" ? "league finish" : "Season CP"}`}
                       onClick={() => pickCoachSeatFilter(k)}
                       className="flex items-center gap-1.5 px-2 py-1.5 rounded-sm"
                       style={{
@@ -18663,6 +18686,12 @@ export default function App() {
                 )}
               </span>
             </div>
+            {coachSeasonView && (
+              <p className="text-xs mb-3" style={{ color: C.slate }}>
+                This season only: one row per team, so a coach with several teams is judged on each. Finish is the league
+                standing until the final order is in after week 17.
+              </p>
+            )}
             {/* Row numbers live INSIDE each row as their own first cell
                 (2026-09-26). They used to be a separate gutter <table> beside
                 this one, which could only line up if every row in both tables
@@ -18699,12 +18728,16 @@ export default function App() {
                         { key: "name", label: "Coach", right: false },
                         { key: "team", label: "Team", right: false },
                         { key: "tierKey", label: "Tier", right: false },
-                        { key: "promotionScore", label: "Promotion Score", right: true },
+                        coachSeasonView
+                          ? { key: "finish", label: "Finish", right: true }
+                          : { key: "promotionScore", label: "Promotion Score", right: true },
                         { key: "currentCP", label: "Season CP", right: true },
-                        { key: "cp", label: "Career CP", right: true },
+                        coachSeasonView
+                          ? { key: "ptsMaxRatio", label: "Pts/Max", right: true }
+                          : { key: "cp", label: "Career CP", right: true },
                         { key: "wins", label: "W–L", right: true },
                         { key: "winPct", label: "Win %", right: true },
-                        { key: "totalPts", label: "Career PF", right: true },
+                        { key: "totalPts", label: coachSeasonView ? "PF" : "Career PF", right: true },
                       ].map((col) => (
                         <th
                           key={col.key}
@@ -18789,7 +18822,11 @@ export default function App() {
                         </button>
                       </td>
                       <td className="px-3 py-2 text-center relative">
-                        {r.promotionScore === -Infinity ? (
+                        {coachSeasonView ? (
+                          <span style={{ color: C.chalk }} title={r.finishIsFinal ? "Final place" : "Current league standing; final once week 17 is settled"}>
+                            {Number.isFinite(r.finish) ? `${r.finish} of ${r.leagueSize}` : "—"}
+                          </span>
+                        ) : r.promotionScore === -Infinity ? (
                           <span style={{ color: C.chalk }}>—</span>
                         ) : (
                           <span
@@ -18899,11 +18936,11 @@ export default function App() {
                         })()}
                       </td>
                       <td className="px-3 py-2 text-center" style={{ color: C.gold, fontWeight: 600 }}>
-                        {r.cp === -Infinity ? "—" : fmt(r.cp)}
+                        {coachSeasonView ? (r.ptsMaxRatio > 0 ? ratio3(r.ptsMaxRatio) : "—") : r.cp === -Infinity ? "—" : fmt(r.cp)}
                       </td>
                       <td
                         className="px-3 py-2 text-center whitespace-nowrap"
-                        title={r.firstSeason ? `${CURRENT_SEASON} record (no earlier seasons on file)` : undefined}
+                        title={r.firstSeason && !coachSeasonView ? `${CURRENT_SEASON} record (no earlier seasons on file)` : undefined}
                       >
                         {r.record === "—" || !r.record ? (
                           "—"
