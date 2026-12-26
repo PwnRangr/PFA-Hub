@@ -4589,6 +4589,127 @@ function Club4000Mark({ maxW = 40, maxH = 40 }) {
   );
 }
 
+// ── Alliance Trophy Room (2026-12-26, #71) ─────────────────────────────
+// Troy's Trophy Room sheet: the four Alliance-wide awards by season. Winners,
+// teams and notes are his, word for word where they fit; tierKey is the
+// league the team played in (it finds the logo). An award he left blank that
+// year (2022 Coach and Rookie) isn't listed, so it isn't shown.
+// The winners are his pick. TO ADD A SEASON: add a year block at the top. The
+// "awaiting" row for CURRENT_SEASON goes away by itself once it has one.
+// Trophy art is his own, cut out of the sheet: public/art/award-*.png.
+const ALLIANCE_AWARD_TYPES = [
+  { key: "coach", label: "Coach of the Year", color: "#6FA8FF", art: "/art/award-coach.png" },
+  { key: "interim", label: "Interim Coach of the Year", color: "#F5D547", art: "/art/award-interim.png" },
+  { key: "rookie", label: "Rookie Coach of the Year", color: "#7BE0A3", art: "/art/award-rookie.png" },
+  { key: "team", label: "Team of the Year", color: "#B79CF2", art: "/art/award-team.png" },
+];
+const ALLIANCE_AWARDS = {
+  2025: {
+    coach: { coach: "Wynnguy", team: "Brown Bears", tierKey: "IVY", notes: ["17-0", "Ivy League Champion", "4258.30 points"] },
+    interim: { coach: "zero00", team: "New Jersey Generals", tierKey: "USFL", notes: ["10-7", "3662.40 points"] },
+    rookie: { coach: "austin3x", team: "Arlington Mavericks", tierKey: "SUN", notes: ["10-7", "3rd place"] },
+    team: { coach: "DirtyByrd30", team: "Jackson State Tigers", tierKey: "SWAC", notes: ["4569.70 points"] },
+  },
+  2024: {
+    coach: { coach: "zero00", team: "Ole Miss Rebels", tierKey: "SEC", notes: ["17-0 SEC Champion", "USFL Champion", "ACC Champion", "UFL Pro Bowl Winner"] },
+    interim: { coach: "finnbar3", team: "Detroit Drive", tierKey: "USFL", notes: ["2nd place USFL", "2nd place UFL Pro Bowl"] },
+    rookie: { coach: "jamie04", team: "Tennessee Martin Skyhawks", tierKey: "SOCO", notes: ["1st place SoCon", "10-7", ".849 Pts/Max"] },
+    team: { coach: "Sb428", team: "Bethune-Cookman Wildcats", tierKey: "SWAC", notes: ["4411.90 points", "Fall-iday Madness Champion"] },
+  },
+  2023: {
+    coach: { coach: "MrCoolBuns", team: "Seattle Dragons", tierKey: "XFL", notes: ["15 wins in a row", "15-2", "4250.20 points"] },
+    interim: { coach: "IxAmxAlien", team: "San Francisco Demons", tierKey: "XFL", notes: ["2nd place XFL", "11-6", "3504.50 points"] },
+    rookie: { coach: "wdh76", team: "Iowa State Cyclones", tierKey: "BIG XII", notes: ["4th place Big XII", "13-4", "4132.05 points"] },
+    team: { coach: "MambasDisciples", team: "PVAMU Panthers", tierKey: "SWAC", notes: ["4470.30 points"] },
+  },
+  2022: {
+    interim: { coach: "PwnRangr", team: "Washington State Cougars", tierKey: "TEN", leagueLabel: "PAC 12", notes: ["1st place PAC 12", "12-5", "3457.10 points"] },
+    team: { coach: "beardmantv", team: "Auburn Tigers", tierKey: "SEC", notes: ["4360.60 points"] },
+  },
+};
+
+function AwardCup({ type, dim }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <TrophyIcon award="League Champion" size={84} />;
+  return (
+    <img src={type.art} alt={`${type.label} trophy`} onError={() => setFailed(true)}
+         style={{ height: 132, width: "auto", opacity: dim ? 0.28 : 1, filter: dim ? "grayscale(1)" : "none" }} />
+  );
+}
+
+function AwardCard({ type, winner, pending, onCoach }) {
+  return (
+    <div className="flex flex-col text-center rounded-sm overflow-hidden" style={{ background: C.panel, border: `1px solid ${C.line}`, borderTop: `3px solid ${type.color}` }}>
+      <div className="px-2 pt-3 text-sm uppercase" style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, letterSpacing: "0.08em", color: type.color }}>
+        {type.label}
+      </div>
+      <div className="flex items-center justify-center gap-3 px-3 py-3" style={{ minHeight: 156 }}>
+        <AwardCup type={type} dim={!winner} />
+        {winner && <TeamMark team={winner.team} tierKey={winner.tierKey} size={84} />}
+      </div>
+      {winner ? (
+        <div className="px-3 pb-4">
+          <button type="button" onClick={() => onCoach(winner.coach)} className="text-xl leading-tight"
+                  style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, color: C.chalk, background: "none", border: "none", cursor: "pointer", overflowWrap: "anywhere" }}>
+            {winner.coach}
+          </button>
+          <div className="text-sm" style={{ color: C.chalk }}>{winner.team}</div>
+          <div className="text-xs uppercase tracking-widest mb-2" style={{ color: C.slate }}>
+            {winner.leagueLabel || TIER_TROPHY_LEAGUE[winner.tierKey]}
+          </div>
+          {winner.notes.map((n) => <div key={n} className="text-sm" style={{ color: C.slate }}>{n}</div>)}
+        </div>
+      ) : (
+        <div className="px-3 pb-4 text-sm" style={{ color: C.slate }}>{pending}</div>
+      )}
+    </div>
+  );
+}
+
+function AllianceTrophyRoom({ coachDirectory, onCoach }) {
+  // Every Team of the Year so far was the Alliance's highest scorer that
+  // season (all four checked in Sleeper 2026-12-26), so this season's top
+  // scorer is worth showing. It's a leader, not a winner: Troy awards it.
+  const leader = coachDirectory.reduce((a, c) => ((c.pts || 0) > ((a && a.pts) || 0) ? c : a), null);
+  const years = Object.keys(ALLIANCE_AWARDS).map(Number).sort((a, b) => b - a);
+  const shown = ALLIANCE_AWARDS[CURRENT_SEASON] ? years : [Number(CURRENT_SEASON), ...years];
+  return (
+    <section>
+      <h2 className="text-3xl uppercase leading-none mb-1 text-center" style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700 }}>
+        Alliance Trophy Room
+      </h2>
+      <p className="text-sm mb-6 text-center" style={{ color: C.slate }}>
+        The best of all {TIERS.length} leagues, season by season.
+      </p>
+      {shown.map((year) => {
+        const won = ALLIANCE_AWARDS[year];
+        const types = won ? ALLIANCE_AWARD_TYPES.filter((t) => won[t.key]) : ALLIANCE_AWARD_TYPES;
+        return (
+          <div key={year} className="mb-8">
+            <div className="flex items-center gap-4 mb-3">
+              <div className="flex-1" style={{ borderTop: `1px solid ${C.line}` }} />
+              <h3 className="text-4xl leading-none" style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700, color: C.gold }}>{year}</h3>
+              <div className="flex-1" style={{ borderTop: `1px solid ${C.line}` }} />
+            </div>
+            <div className="flex flex-wrap justify-center gap-3">
+              {types.map((t) => (
+                <div key={t.key} className="flex" style={{ flex: "1 1 240px", maxWidth: 340 }}>
+                  <div className="w-full grid">
+                    <AwardCard type={t} winner={won && won[t.key]} onCoach={onCoach}
+                      pending={t.key === "team" && leader
+                        ? <>Most points so far<br /><span style={{ color: C.chalk }}>{leader.team}, {leader.name}</span><br />{TIER_TROPHY_LEAGUE[leader.tierKey]} · {leader.pts.toFixed(2)}</>
+                        : "Awarded after week 17"} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 // ── Trend line chart (built 2026-08-28 for the 300 Club, Troy's request) ──
 // Inline SVG rather than a charting library on purpose: this project has no
 // chart dependency today, and adding one for two small line charts isn't
@@ -17785,6 +17906,7 @@ export default function App() {
             <Tab id="weeklyawards">Weekly Awards</Tab>
             <Tab id="300club">300 Club</Tab>
             <Tab id="4000club">4000 Club</Tab>
+            <Tab id="trophyroom">Trophy Room</Tab>
             <Tab id="tournament">Tournament</Tab>
             <Tab id="directory">Directory</Tab>
             <Tab id="availableteams">Available Teams</Tab>
@@ -19405,6 +19527,7 @@ export default function App() {
           </>
         )}
 
+        {view === "trophyroom" && <AllianceTrophyRoom coachDirectory={coachDirectory} onCoach={openCoachProfile} />}
         {view === "4000club" && (
           <div className="flex flex-col lg:flex-row gap-6">
             <section className="flex-1 min-w-0">
