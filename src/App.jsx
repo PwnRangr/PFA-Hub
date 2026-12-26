@@ -4655,7 +4655,7 @@ function AwardCup({ type, dim }) {
   if (failed) return <TrophyIcon award="League Champion" size={84} />;
   return (
     <img src={type.art} alt={`${type.label} trophy`} onError={() => setFailed(true)}
-         className="h-[112px] sm:h-[150px]"
+         className="h-[98px] sm:h-[132px]"
          style={{ width: "auto", opacity: dim ? 0.35 : 1, filter: dim ? "grayscale(1)" : "drop-shadow(0 4px 6px rgba(0,0,0,0.5))" }} />
   );
 }
@@ -4668,13 +4668,21 @@ const awardTeamColors = (winner) => {
   return perceivedBrightness(pair[0]) <= perceivedBrightness(pair[1]) ? pair : [pair[1], pair[0]];
 };
 
+// Ring round the team logo: a team colour, never white (Troy, 2026-12-26,
+// #74). The trim, or the main colour when the trim is white; a very dark one
+// (Jackson State's navy) is lightened so it shows on the banner.
+const awardRingColor = (base, trim) => {
+  if (perceivedBrightness(trim) < 230) return trim;
+  return perceivedBrightness(base) < 70 ? `color-mix(in srgb, ${base} 60%, #FFFFFF)` : base;
+};
+
 // One hanging banner (Troy, 2026-12-26, #73): same pointed shape and Urbanist
 // lettering as the league championship banners. The team's darker colour is
 // shaded down so white text always reads; its lighter one is the trim.
 function AwardBanner({ type, winner, year, pending, onCoach }) {
   const [base, trim] = winner ? awardTeamColors(winner) : ["#1B2438", C.line];
   const logo = winner && TEAM_ART[winner.tierKey] && TEAM_ART[winner.tierKey][normTeamKey(winner.team)];
-  const point = "polygon(0 0, 100% 0, 100% calc(100% - 44px), 50% 100%, 0 calc(100% - 44px))";
+  const point = "polygon(0 0, 100% 0, 100% calc(100% - 39px), 50% 100%, 0 calc(100% - 39px))";
   const shadow = "0 1px 2px rgba(0,0,0,0.85)";
   return (
     <div className="w-full flex flex-col" style={{ filter: "drop-shadow(0 8px 10px rgba(0,0,0,0.45))" }}>
@@ -4684,15 +4692,15 @@ function AwardBanner({ type, winner, year, pending, onCoach }) {
           clipPath: point, fontFamily: "'Urbanist', sans-serif", color: "#FFFFFF", textShadow: shadow,
           background: `linear-gradient(rgba(11,18,32,0.22), rgba(11,18,32,0.62)), ${base}`,
         }}>
-          <div className="w-full flex items-center justify-center px-1 text-xs sm:text-sm uppercase leading-tight"
-               style={{ background: type.color, color: "#0B1220", fontWeight: 800, letterSpacing: "0.03em", minHeight: 38, textShadow: "none" }}>
+          <div className="w-full flex items-center justify-center px-1 text-[11px] sm:text-[12.5px] uppercase leading-tight"
+               style={{ background: type.color, color: "#0B1220", fontWeight: 800, letterSpacing: "0.03em", minHeight: 34, textShadow: "none" }}>
             {type.label}
           </div>
           <div className="flex items-center justify-center gap-1 sm:gap-3 pt-3 pb-2">
             <AwardCup type={type} dim={!winner} />
             {logo && (
-              <div className="w-[62px] h-[62px] sm:w-[92px] sm:h-[92px] shrink-0 flex items-center justify-center overflow-hidden"
-                   style={{ borderRadius: "50%", background: C.ink, border: "2px solid #FFFFFF" }}>
+              <div className="w-[55px] h-[55px] sm:w-[81px] sm:h-[81px] shrink-0 flex items-center justify-center overflow-hidden"
+                   style={{ borderRadius: "50%", background: C.ink, border: `3px solid ${awardRingColor(base, trim)}` }}>
                 <img src={logo} alt={winner.team} style={{ width: "74%", height: "74%", objectFit: "contain" }}
                      onError={(e) => { e.currentTarget.style.display = "none"; }} />
               </div>
@@ -4701,22 +4709,22 @@ function AwardBanner({ type, winner, year, pending, onCoach }) {
           <div className="w-full px-2">
             {winner ? (
               <>
-                <button type="button" onClick={() => onCoach(winner.coach)} className="text-lg sm:text-2xl leading-tight"
+                <button type="button" onClick={() => onCoach(winner.coach)} className="text-base sm:text-[21px] leading-tight"
                         style={{ fontFamily: "inherit", fontWeight: 800, color: "inherit", textShadow: shadow, background: "none", border: "none", padding: 0, cursor: "pointer", overflowWrap: "anywhere" }}>
                   {winner.coach}
                 </button>
-                <div className="text-sm sm:text-base leading-tight" style={{ fontWeight: 700 }}>{winner.team}</div>
-                <div className="text-xs uppercase tracking-widest mt-1" style={{ fontWeight: 600 }}>
+                <div className="text-[13px] sm:text-sm leading-tight" style={{ fontWeight: 700 }}>{winner.team}</div>
+                <div className="text-[11px] uppercase tracking-widest mt-1" style={{ fontWeight: 600 }}>
                   {winner.leagueLabel || TIER_TROPHY_LEAGUE[winner.tierKey]}
                 </div>
                 <div className="mx-auto my-2" style={{ width: "55%", height: 3, borderRadius: 2, background: trim }} />
-                {winner.notes.map((n) => <div key={n} className="text-xs sm:text-sm" style={{ fontWeight: 600 }}>{n}</div>)}
+                {winner.notes.map((n) => <div key={n} className="text-[11px] sm:text-[12.5px] leading-snug" style={{ fontWeight: 600, color: "#C9CFDA" }}>{n}</div>)}
               </>
             ) : (
-              <div className="text-xs sm:text-sm" style={{ color: C.slate, fontWeight: 600 }}>{pending}</div>
+              <div className="text-[11px] sm:text-[12.5px] leading-snug" style={{ color: C.slate, fontWeight: 600 }}>{pending}</div>
             )}
           </div>
-          <div className="mt-auto pt-2 text-2xl sm:text-3xl leading-none" style={{ fontWeight: 800, color: winner ? "#F6D98A" : C.slate, paddingBottom: 26 }}>{year}</div>
+          <div className="mt-auto pt-2 text-xl sm:text-[26px] leading-none" style={{ fontWeight: 800, color: winner ? "#F6D98A" : C.slate, paddingBottom: 23 }}>{year}</div>
         </div>
       </div>
     </div>
@@ -4745,7 +4753,7 @@ function AllianceTrophyRoom({ coachDirectory, onCoach }) {
           <div key={year} className="mb-8">
             <div className="flex flex-wrap justify-center gap-x-4 gap-y-5">
               {types.map((t) => (
-                <div key={t.key} className="flex w-[calc(50%-8px)] lg:w-[calc(25%-12px)]" style={{ maxWidth: 272 }}>
+                <div key={t.key} className="flex w-[44%] lg:w-[21%]" style={{ maxWidth: 232 }}>
                   <div className="w-full flex">
                     <AwardBanner type={t} winner={won && won[t.key]} year={year} onCoach={onCoach}
                       pending={t.key === "team" && leader
