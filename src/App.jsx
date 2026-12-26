@@ -4614,7 +4614,9 @@ function Club4000Mark({ maxW = 40, maxH = 40 }) {
 // ── Alliance Trophy Room (2026-12-26, #71) ─────────────────────────────
 // Troy's Trophy Room sheet: the four Alliance-wide awards by season. Winners,
 // teams and notes are his, word for word where they fit; tierKey is the
-// league the team played in (it finds the logo); clr is the team's colour key. An award he left blank that
+// league the team played in (it finds the logo); clr is the team's colour key.
+// colors (main, trim) replaces that pair on this page only (#78): sampled from
+// the team's logo, except the Generals' red, which their logo doesn't have. An award he left blank that
 // year (2022 Coach and Rookie) isn't listed, so it isn't shown.
 // The winners are his pick. TO ADD A SEASON: add a year block at the top. The
 // "awaiting" row for CURRENT_SEASON goes away by itself once it has one.
@@ -4628,7 +4630,7 @@ const ALLIANCE_AWARD_TYPES = [
 const ALLIANCE_AWARDS = {
   2025: {
     coach: { coach: "Wynnguy", team: "Brown Bears", tierKey: "IVY", clr: "Brown", notes: ["17-0", "Ivy League Champion", "4258.30 points"] },
-    interim: { coach: "zero00", team: "New Jersey Generals", tierKey: "USFL", clr: "New Jersey", notes: ["10-7", "3662.40 points"] },
+    interim: { coach: "zero00", team: "New Jersey Generals", tierKey: "USFL", clr: "New Jersey", colors: ["#C8102E", "#F3D584"], notes: ["10-7", "3662.40 points"] },
     rookie: { coach: "austin3x", team: "Arlington Mavericks", tierKey: "SUN", clr: "Arlington", notes: ["10-7", "3rd place"] },
     team: { coach: "DirtyByrd30", team: "Jackson State Tigers", tierKey: "SWAC", clr: "Jackson St", notes: ["4569.70 points"] },
   },
@@ -4639,8 +4641,8 @@ const ALLIANCE_AWARDS = {
     team: { coach: "Sb428", team: "Bethune-Cookman Wildcats", tierKey: "SWAC", clr: "Bethune", notes: ["4411.90 points", "Fall-iday Madness Champion"] },
   },
   2023: {
-    coach: { coach: "MrCoolBuns", team: "Seattle Dragons", tierKey: "XFL", clr: "Seattle", notes: ["15 wins in a row", "15-2", "4250.20 points"] },
-    interim: { coach: "IxAmxAlien", team: "San Francisco Demons", tierKey: "XFL", clr: "San Francisco", notes: ["2nd place XFL", "11-6", "3504.50 points"] },
+    coach: { coach: "MrCoolBuns", team: "Seattle Dragons", tierKey: "XFL", clr: "Seattle", colors: ["#015748", "#E53F25"], notes: ["15 wins in a row", "15-2", "4250.20 points"] },
+    interim: { coach: "IxAmxAlien", team: "San Francisco Demons", tierKey: "XFL", clr: "San Francisco", colors: ["#020202", "#E44049"], notes: ["2nd place XFL", "11-6", "3504.50 points"] },
     rookie: { coach: "wdh76", team: "Iowa State Cyclones", tierKey: "BIG XII", clr: "Iowa State", notes: ["4th place Big XII", "13-4", "4132.05 points"] },
     team: { coach: "MambasDisciples", team: "PVAMU Panthers", tierKey: "SWAC", clr: "PVAM", notes: ["4470.30 points"] },
   },
@@ -4663,6 +4665,7 @@ function AwardCup({ type, dim }) {
 // A team's two colours, darker one first, from the same maps the league
 // championship banners use. `clr` is the team's key in its league's map.
 const awardTeamColors = (winner) => {
+  if (winner.colors) return winner.colors;
   const pair = (TIER_COLOR_MAP[winner.tierKey] || {})[winner.clr];
   if (!pair) return ["#2A3550", C.gold];
   return perceivedBrightness(pair[0]) <= perceivedBrightness(pair[1]) ? pair : [pair[1], pair[0]];
@@ -4696,7 +4699,7 @@ const AWARD_NOTE_GRAY = "#AEB6C4";
 // One hanging banner (Troy, 2026-12-26, #73): same pointed shape and Urbanist
 // lettering as the league championship banners. The team's darker colour is
 // shaded down so white text always reads; its lighter one is the trim.
-function AwardBanner({ type, winner, year, pending, onCoach }) {
+function AwardBanner({ type, winner, year, pending, extra, onCoach }) {
   const [base, trim] = winner ? awardTeamColors(winner) : ["#1B2438", C.line];
   const logo = winner && TEAM_ART[winner.tierKey] && TEAM_ART[winner.tierKey][normTeamKey(winner.team)];
   const point = "polygon(0 0, 100% 0, 100% calc(100% - 39px), 50% 100%, 0 calc(100% - 39px))";
@@ -4741,8 +4744,72 @@ function AwardBanner({ type, winner, year, pending, onCoach }) {
             ) : (
               <div className="text-[11px] sm:text-[12.5px] leading-snug" style={{ color: C.slate, fontWeight: 600 }}>{pending}</div>
             )}
+            {extra}
           </div>
           <div className="mt-auto pt-2 text-xl sm:text-[26px] leading-none" style={{ fontWeight: 800, color: winner ? awardTextColor(base, trim, 0.55, 3.5) : C.slate, paddingBottom: 23 }}>{year}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// The season's highest-scoring teams, opened from the current Team of the Year
+// banner (Troy, 2026-12-26, #78). # is always the points rank, whatever the sort.
+const TOP_TEAMS_COUNT = 25;
+function TopTeamsModal({ teams, onClose, onCoach }) {
+  const [sort, setSort] = useState({ key: "pts", dir: "desc" });
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const rows = sortRowsBy(teams, sort, (r, k) =>
+    k === "league" ? tierRank(r.tierKey) : k === "record" ? (r.w + r.l ? r.w / (r.w + r.l) : null) : r[k]);
+  const head = { sort, setSort };
+  return (
+    <div onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" style={{ background: "rgba(11,18,32,0.75)" }}>
+      <div onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Top ${teams.length} scoring teams`}
+           className="w-full max-w-xl rounded-sm flex flex-col" style={{ background: C.panel, border: `1px solid ${C.line}`, maxHeight: "88vh" }}>
+        <div className="relative text-center px-14 pt-4 pb-3">
+          <div className="text-xl uppercase leading-tight" style={{ fontFamily: "'Barlow Condensed', sans-serif", fontWeight: 700 }}>Top {teams.length} Scoring Teams</div>
+          <div className="text-xs mt-0.5" style={{ color: C.slate }}>{CURRENT_SEASON} total points, all {TIERS.length} leagues</div>
+          <button type="button" onClick={onClose} className="absolute right-3 top-4 text-xs uppercase tracking-wider" style={{ color: C.slate }}>close</button>
+        </div>
+        <div className="px-1 sm:px-4 pb-3" style={{ overflowY: "auto" }}>
+          <table className="w-full text-sm" style={{ borderCollapse: "collapse" }}>
+            <thead className="text-xs uppercase" style={{ position: "sticky", top: 0, zIndex: 1, background: C.panel }}>
+              <tr>
+                <SortTH label="#" sortKey="rank" defaultDir="asc" title="Points rank" {...head} />
+                <SortTH label="Team" sortKey="team" defaultDir="asc" {...head} />
+                <SortTH label="League" sortKey="league" defaultDir="asc" {...head} />
+                <SortTH label="W–L" sortKey="record" {...head} />
+                <SortTH label="Points" sortKey="pts" {...head} />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const logo = TEAM_ART[r.tierKey] && TEAM_ART[r.tierKey][normTeamKey(r.team)];
+                const num = { fontFamily: "'IBM Plex Mono', monospace", whiteSpace: "nowrap" };
+                return (
+                  <tr key={`${r.tierKey}:${r.rosterId}`} style={{ borderTop: `1px solid ${C.line}` }}>
+                    <td className="px-1 py-1.5 text-center text-xs" style={{ ...num, color: C.slate }}>{r.rank}</td>
+                    <td className="px-1 py-1.5 text-center">
+                      <div className="flex items-center justify-center gap-2">
+                        {logo && <img src={logo} alt="" className="shrink-0" style={{ width: 26, height: 26, objectFit: "contain" }} onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+                        <div className="min-w-0">
+                          <div className="leading-tight" style={{ fontWeight: 600 }}>{r.team}</div>
+                          <button type="button" onClick={() => onCoach(r.name)} className="text-xs leading-tight" style={{ color: C.slate }}>{r.name}</button>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-1 py-1.5 text-center text-xs" style={{ color: C.slate }}>{r.tierKey}</td>
+                    <td className="px-1 py-1.5 text-center text-xs" style={num}>{r.w}–{r.l}</td>
+                    <td className="px-1 py-1.5 text-center" style={{ ...num, color: C.gold, fontWeight: 600 }}>{r.pts.toFixed(2)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -4753,7 +4820,13 @@ function AllianceTrophyRoom({ coachDirectory, onCoach }) {
   // Every Team of the Year so far was the Alliance's highest scorer that
   // season (all four checked in Sleeper 2026-12-26), so this season's top
   // scorer is worth showing. It's a leader, not a winner: Troy awards it.
-  const leader = coachDirectory.reduce((a, c) => ((c.pts || 0) > ((a && a.pts) || 0) ? c : a), null);
+  const topTeams = useMemo(
+    () => coachDirectory.filter((c) => c.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, TOP_TEAMS_COUNT).map((c, i) => ({ ...c, rank: i + 1 })),
+    [coachDirectory]
+  );
+  const leader = topTeams[0] || null;
+  const [topOpen, setTopOpen] = useState(false);
+  const closeTop = useCallback(() => setTopOpen(false), []);
   const years = Object.keys(ALLIANCE_AWARDS).map(Number).sort((a, b) => b - a);
   const shown = ALLIANCE_AWARDS[CURRENT_SEASON] ? years : [Number(CURRENT_SEASON), ...years];
   return (
@@ -4776,7 +4849,13 @@ function AllianceTrophyRoom({ coachDirectory, onCoach }) {
                     <AwardBanner type={t} winner={won && won[t.key]} year={year} onCoach={onCoach}
                       pending={t.key === "team" && leader
                         ? <>Most points so far<br /><span style={{ color: C.chalk }}>{leader.team}, {leader.name}</span><br />{TIER_TROPHY_LEAGUE[leader.tierKey]} · {leader.pts.toFixed(2)}</>
-                        : "Awarded after week 17"} />
+                        : "Awarded after week 17"}
+                      extra={t.key === "team" && year === Number(CURRENT_SEASON) && leader && (
+                        <button type="button" onClick={() => setTopOpen(true)} className="mt-2 px-2.5 py-1 rounded-sm text-[11px] sm:text-xs"
+                                style={{ background: C.ink, border: `1px solid ${C.gold}`, color: C.gold, fontWeight: 700, textShadow: "none" }}>
+                          See the top {topTeams.length}
+                        </button>
+                      )} />
                   </div>
                 </div>
               ))}
@@ -4784,6 +4863,7 @@ function AllianceTrophyRoom({ coachDirectory, onCoach }) {
           </div>
         );
       })}
+      {topOpen && topTeams.length > 0 && <TopTeamsModal teams={topTeams} onClose={closeTop} onCoach={onCoach} />}
     </section>
   );
 }
@@ -16827,17 +16907,19 @@ export default function App() {
       const career = careerWithSeason(s, dirEntry);
       const firstSeason = Boolean(dirEntry) && career.games > 0 && !(parseNum(wStr) + parseNum(lStr) > 0);
       // A rookie's career IS this season, so Career CP shows Season CP (Troy,
-      // 2026-12-25). Display only: Career Bonus stays 0, or the season would
+      // 2026-12-25). Same for an interim or Legacy seat with no earlier seasons
+      // on file (Troy, 2026-12-26, #78). Display only: Career Bonus stays 0, or the season would
       // count twice in Promotion Score.
       const cpOnFile = parseNum(s["Career CP"]);
-      const rookieCareer = seatType === "rookie" && !(cpOnFile > 0);
+      const noEarlierSeasons = !(parseNum(wStr) + parseNum(lStr) > 0);
+      const seasonIsCareer = !(cpOnFile > 0) && (seatType === "rookie" || ((seatType === "int" || seatType === "l") && noEarlierSeasons));
       return {
         seatType,
         firstSeason,
         name: dirEntry ? dirEntry.name : lowerName,
         team: chosen.team,
         tierKey: chosen.tierKey,
-        cp: rookieCareer ? currentCP : cpOnFile,
+        cp: seasonIsCareer ? currentCP : cpOnFile,
         cpOnFile,
         careerAvgCp: parseNum(s["Career Avg CP"]),
         careerBonus,
@@ -18830,7 +18912,7 @@ export default function App() {
               to see what's behind it. A grayed-out name with a RET tag means no live team resolved for that coach this
               season — career data is on file, but Season CP and Promotion Score can't be computed without a current team.
               Interim and Legacy coaches count as separate coaches from the same name without a tag. W–L, Win % and
-              Career PF include this season; Career CP doesn't until the season is final, except that a rookie's Career CP is their Season CP.
+              Career PF include this season; Career CP doesn't until the season is final, except that rookies, and interim or Legacy seats in their first season, show their Season CP.
             </p>
             <div className="flex items-center gap-2 mb-3 flex-wrap">
               <input
