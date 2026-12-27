@@ -790,7 +790,7 @@ const SHEET_TIER_ALIASES = { BIG10: "TEN", BIG12: "BIG XII", "Sun Belt": "SUN" }
 // also carry a contract-year status, which is a correlation, not the signal
 // itself. Same naming convention CAREER_STATS already uses for its own
 // "name int" keys, just without the trailing digits there.
-// Coaches-tab row colours, matching Troy's spreadsheet (2026-12-24): interim
+// Coaches-tab name colours (`row` only tints the picked filter button), matching Troy's spreadsheet (2026-12-24): interim
 // yellow, Legacy purple; rookies (column I) green, 2026-12-25. Fixed, not part of the rotating accent theme.
 const SEAT_STYLES = {
   int: { label: "Interim", color: "#F5D547", row: "rgba(245,213,71,0.13)" },
@@ -20090,10 +20090,6 @@ export default function App() {
                         opacity: coachSeatFilter && !on ? 0.6 : 1,
                       }}
                     >
-                      <span
-                        aria-hidden="true"
-                        style={{ width: 16, height: 12, background: SEAT_STYLES[k].row, borderLeft: `4px solid ${SEAT_STYLES[k].color}` }}
-                      />
                       <span style={{ color: SEAT_STYLES[k].color, fontWeight: 600 }}>{SEAT_STYLES[k].label}</span>
                       {allCoachesTable.filter((r) => r.seatType === k).length}
                     </button>
@@ -20193,12 +20189,11 @@ export default function App() {
                         <tr
                           key={r.name + i}
                           style={{
-                            // Search matches are blue so they don't read as
-                            // interim yellow; the seat stripe stays visible.
+                            // Only a search match colours the row, in the site's
+                            // current theme colour; interim, Legacy and rookie
+                            // colour just the name (Troy, 2026-12-27, #86).
                             "--rowbg": isMatch
-                              ? "rgba(96,165,250,0.32)"
-                              : seat
-                              ? seat.row
+                              ? `${C.gold}4D`
                               : i % 2
                               ? "rgba(255,255,255,0.02)"
                               : "transparent",
@@ -20210,7 +20205,7 @@ export default function App() {
                           <td
                             className="px-3 py-2 whitespace-nowrap text-center"
                             title={seat ? `${seat.label} coach` : undefined}
-                            style={{ fontFamily: "'Barlow', sans-serif", fontWeight: 600, ...(seat ? { boxShadow: `inset 4px 0 0 ${seat.color}` } : {}) }}
+                            style={{ fontFamily: "'Barlow', sans-serif", fontWeight: 600, ...(isMatch ? { boxShadow: `inset 4px 0 0 ${C.gold}` } : {}) }}
                           >
                             <button
                               type="button"
@@ -20229,17 +20224,17 @@ export default function App() {
                               <TrophyBadges name={r.name} size={12} trophies={coachTrophiesHistorical} />
                             </button>
                           </td>
-                      <td className="px-3 py-2 whitespace-nowrap text-center" style={{ fontFamily: "'Barlow', sans-serif", color: C.slate }}>
+                      <td className="px-3 py-2 whitespace-nowrap text-center" style={{ fontFamily: "'Barlow', sans-serif", color: isMatch ? C.chalk : C.slate }}>
                         <button type="button" onClick={() => openTeamProfile(r, r.tierKey)} style={{ color: "inherit" }}>
                           {r.team}
                         </button>
                         {r.stint && (
-                          <div className="text-[11px]" style={{ color: C.slate }}>
+                          <div className="text-[11px]" style={{ color: isMatch ? C.chalk : C.slate }}>
                             {r.stint.last ? `from wk ${r.stint.from}` : stintWeeksLabel(r.stint)}
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-2 whitespace-nowrap uppercase text-xs text-center" style={{ color: C.slate }}>
+                      <td className="px-3 py-2 whitespace-nowrap uppercase text-xs text-center" style={{ color: isMatch ? C.chalk : C.slate }}>
                         <button
                           type="button"
                           onClick={() => {
