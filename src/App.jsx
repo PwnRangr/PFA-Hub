@@ -1740,6 +1740,84 @@ const computeStreakBonuses = (results) => {
   return { total, weekly };
 };
 
+// ── Coaching changes during a season (Troy, 2026-12-27, #85) ──
+// His sheet's "Coaching Changes" tab has one row per change; `firstWeek` is the
+// new coach's first game. The Engine Room turns it into closed stints, one per
+// coach who left, saved in settings/seasonLock-<year>-coaches:
+// { SUN: { 5: [{ coach, from, to, w, l, t, pts, maxPts, faabUsed }] } }.
+// Whoever holds the team now has the team's totals minus those, so nothing needs
+// saving as his season goes on. The team itself is never split.
+const readCoachingChanges = (csvText) => {
+  const rows = parseCSVRows(csvText).map((r) => r.map((c) => (c || "").trim()));
+  const at = rows.findIndex((r) => r.some((c) => /week/i.test(c)) && r.some((c) => /team/i.test(c)));
+  if (at < 0) throw new Error("the tab needs a heading row with Team and First week");
+  const col = (re, not) => rows[at].findIndex((c) => re.test(c) && !(not && not.test(c)));
+  const cols = {
+    season: col(/season|year/i), league: col(/league|tier|conf/i), team: col(/team/i),
+    old: col(/old|retire|previous|former|outgoing/i, /week/i), next: col(/new|interim|incoming|replace/i, /week/i), week: col(/week/i),
+  };
+  const missing = Object.keys(cols).filter((k) => cols[k] < 0);
+  if (missing.length) throw new Error(`the tab is missing a column for: ${missing.join(", ").replace("old", "old coach").replace("next", "new coach")}`);
+  const squash = (x) => normTeamKey(x);
+  return rows.slice(at + 1).filter((r) => r[cols.team]).map((r) => {
+    const lg = r[cols.league], season = Number(r[cols.season]), firstWeek = Number((r[cols.week].match(/\d+/) || [])[0]);
+    const tier = TIERS.find((t) => [t.key, t.name, TIER_TROPHY_LEAGUE[t.key]].some((n) => squash(n) === squash(lg))) ||
+      TIERS.find((t) => t.key === (SHEET_TIER_ALIASES[lg] || CONF_TO_TIER_KEY[lg]));
+    const ids = Object.entries((tier && ROSTER_IDENTITY[LEAGUE_HISTORY[CURRENT_SEASON][tier.key]]) || {});
+    const want = squash(r[cols.team]);
+    const exact = ids.filter(([, n]) => squash(n) === want);
+    const near = exact.length ? exact : ids.filter(([, n]) => squash(n).startsWith(want) || want.startsWith(squash(n)));
+    const problem = !tier ? `league "${lg}" not recognised` : near.length !== 1 ? `team "${r[cols.team]}" not found in ${tier.key}`
+      : !(season >= 2026) ? "season must be 2026 or later" : !(firstWeek >= 2 && firstWeek <= 17) ? "first week must be 2 to 17"
+      : !r[cols.old] || !r[cols.next] ? "needs both coaches" : null;
+    return { season, tierKey: tier && tier.key, rosterId: near.length === 1 ? Number(near[0][0]) : null, team: near.length === 1 ? near[0][1] : r[cols.team], oldCoach: r[cols.old], newCoach: r[cols.next], firstWeek, problem };
+  });
+};
+// Closed stints of one team from its changes, oldest first, with no stats yet.
+const stintWeeks = (changes) => {
+  let from = 1;
+  return [...changes].sort((a, b) => a.firstWeek - b.firstWeek).map((c) => {
+    const stint = { coach: c.oldCoach, from, to: c.firstWeek - 1 };
+    if (stint.to < stint.from) throw new Error(`${c.team} has two changes in week ${c.firstWeek}`);
+    from = c.firstWeek;
+    return stint;
+  });
+};
+// The current coach's part of a live team row.
+const STINT_FIELDS = ["w", "l", "t", "pts", "maxPts", "faabUsed"];
+const splitTeamRow = (row, closed) => {
+  if (!closed || !closed.length) return row;
+  const out = { ...row };
+  STINT_FIELDS.forEach((f) => {
+    out[f] = Math.max(0, Math.round(((row[f] || 0) - closed.reduce((sum, c) => sum + (c[f] || 0), 0)) * 100) / 100);
+  });
+  if (row.ptsGraded != null) out.ptsGraded = Math.max(0, row.ptsGraded - (row.pts - out.pts));
+  return out;
+};
+// X Points for one stint, from the team's stored entries. Weekly awards go to
+// whoever coached that week. Streaks and games past the 10th start over with
+// each coach (Troy). Playoff wins and season-long titles go to whoever finishes;
+// an undefeated season needs one coach all year.
+const stintXPoints = (entries, { from, to, last }, w, l) => {
+  const out = [];
+  entries.forEach((e) => {
+    if (e.kind === "playoffWin") { if (last) out.push(e); return; }
+    if (e.week > 0) {
+      if (e.week < from || e.week > to) return;
+      if (!e.streakType) { out.push(e); return; }
+      const streakLength = Math.min(e.streakLength, e.week - from + 1);
+      const bonus = streakTierBonus(e.streakType, streakLength);
+      if (bonus) out.push({ ...e, streakLength, bonus });
+      return;
+    }
+    if (last && !/Over10$|^undefeated$/.test(e.kind)) out.push(e);
+  });
+  for (let i = 11; i <= w; i++) out.push({ kind: "winOver10", week: 0, nth: i, bonus: X_POINTS_RULES.winOver10 });
+  for (let i = 11; i <= l; i++) out.push({ kind: "lossOver10", week: 0, nth: i, bonus: X_POINTS_RULES.lossOver10 });
+  return out;
+};
+const stintWeeksLabel = (c) => (c.from === c.to ? `wk ${c.from}` : `wks ${c.from}–${c.to}`);
+
 // ── X Points: the award bonuses (built 2026-08-28, Troy's rule list) ──
 // Everything here is SEPARATE from the streak bonuses above, which were the
 // only X Points feeding Season CP before this. Values confirmed by Troy
@@ -4813,7 +4891,7 @@ const weeksByYear = (entries) => {
 
 // `load(tierKey, rosterId)` resolves to { seasons: {year: row|null}, awards: []|null };
 // null means that part couldn't be read, which is said rather than shown as none.
-function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
+function TeamHistory({ tierKey, rosterId, current, currentStints, load, club300, trophies }) {
   const [data, setData] = useState(null);
   const [sort, setSort] = useState({ key: "year", dir: "desc" });
   useEffect(() => {
@@ -4848,6 +4926,14 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
       pts: played ? row.pts : null,
       place: final ? final.place : isNow && row ? row.place : null,
       playoff: playoffRecordIn(tierKey, year, final),
+      // Two or more coaches that year: each with his own record (#85).
+      coaches: (() => {
+        const closed = isNow ? currentStints : data && data.stints && data.stints[year];
+        if (!closed || !closed.length || !row) return null;
+        const mine = splitTeamRow(row, closed);
+        const line = (c, weeks) => ({ name: c.coach, record: `${c.w}–${c.l}${c.t ? `–${c.t}` : ""}`, weeks });
+        return [...closed.map((c) => line(c, stintWeeksLabel(c))), line({ ...mine, coach: row.coach }, `from wk ${closed[closed.length - 1].to + 1}`)].reverse();
+      })(),
     };
   });
   // Playoffs sorts by wins, then missed seasons, then unknown.
@@ -4899,7 +4985,12 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
             <tr key={r.year} style={{ borderTop: `1px solid ${C.line}` }}>
               <td className="px-1 py-1.5 text-center" style={mono}>{r.year}</td>
               <td className="px-1 py-1.5 text-center" style={{ overflowWrap: "anywhere" }}>
-                <div className="leading-tight">{r.coach || "—"}</div>
+                {r.coaches ? r.coaches.map((c) => (
+                  <div key={c.weeks} className="leading-tight mb-1 last:mb-0">
+                    {c.name}
+                    <div className="text-[11px]" style={{ color: C.slate }}>{c.record}, {c.weeks}</div>
+                  </div>
+                )) : <div className="leading-tight">{r.coach || "—"}</div>}
                 {r.oldName && <div className="text-[11px] leading-tight" style={{ color: C.slate }}>as {r.oldName}</div>}
               </td>
               <td className="px-1 py-1.5 text-center text-xs" style={mono}>{r.record || "—"}</td>
@@ -4937,7 +5028,7 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
   );
 }
 
-function TeamProfileModal({ team, onClose, draftPicks, draftPicksLoading, sheetRosterLinks, loadHistory, currentRow, club300, trophies }) {
+function TeamProfileModal({ team, onClose, draftPicks, draftPicksLoading, sheetRosterLinks, loadHistory, currentRow, stintsFor, club300, trophies }) {
   if (!team) return null;
   // Three tiers, in order: (1) computed live from THIS season's leagueId +
   // rosterId — both already fetched live from Sleeper wherever this modal
@@ -5057,7 +5148,7 @@ function TeamProfileModal({ team, onClose, draftPicks, draftPicksLoading, sheetR
           <div className="text-xs uppercase tracking-wider mb-1 text-center" style={{ color: C.slate }}>Team History</div>
           {historyId ? (
             <TeamHistory key={`${team.tierKey}:${historyId}`} tierKey={team.tierKey} rosterId={Number(historyId)}
-              current={currentRow(team.tierKey, historyId)} load={loadHistory} club300={club300} trophies={trophies} />
+              current={currentRow(team.tierKey, historyId)} currentStints={stintsFor(team.tierKey, historyId)} load={loadHistory} club300={club300} trophies={trophies} />
           ) : (
             <div className="text-xs text-center" style={{ color: C.slate }}>No history on file for this team.</div>
           )}
@@ -5546,7 +5637,7 @@ function AllianceTrophyRoom({ coachDirectory, onCoach }) {
   // season (all four checked in Sleeper 2026-12-26), so this season's top
   // scorer is worth showing. It's a leader, not a winner: Troy awards it.
   const topTeams = useMemo(
-    () => coachDirectory.filter((c) => c.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, TOP_TEAMS_COUNT).map((c, i) => ({ ...c, rank: i + 1 })),
+    () => coachDirectory.map((c) => ({ ...c, ...(c.teamRecord || {}) })).filter((c) => c.pts > 0).sort((a, b) => b.pts - a.pts).slice(0, TOP_TEAMS_COUNT).map((c, i) => ({ ...c, rank: i + 1 })),
     [coachDirectory]
   );
   const leader = topTeams[0] || null;
@@ -14829,6 +14920,14 @@ export default function App() {
   const seasonLockCacheRef = useRef({}); // year -> promise
   const seasonLockPendingRef = useRef({}); // tierKey -> snapshot at exactly 17 games
   const [seasonLockSavedAt, setSeasonLockSavedAt] = useState(null);
+  // Closed coaching stints this season (#85): one small doc per visit.
+  const [coachStints, setCoachStints] = useState({});
+  useEffect(() => {
+    getSeasonLock(`${CURRENT_SEASON}-coaches`)
+      .then((d) => d && d.tiers && setCoachStints(d.tiers))
+      .catch((e) => console.error("Coaching changes: couldn't read them", e));
+  }, []);
+  const closedStintsFor = (tKey, rosterId) => (coachStints[tKey] && coachStints[tKey][rosterId]) || null;
   const loadSeasonLock = (year) => {
     const cache = seasonLockCacheRef.current;
     if (!cache[year]) {
@@ -15741,6 +15840,84 @@ export default function App() {
   // that fails, before anything depending on it. Safe to run again.
   const [fix17Running, setFix17Running] = useState(false);
   const [fix17Status, setFix17Status] = useState("");
+  // ── Coaching changes (2026-12-27, #85) ──
+  // Reads the sheet tab and Sleeper, shows the split, and saves it on a second
+  // click. Rerun after adding a row, or once late stat corrections have landed.
+  const [fixCc, setFixCc] = useState({ running: false, status: "", plan: null });
+  const showCoachingChanges = async () => {
+    const say = (status) => setFixCc((f) => ({ ...f, status }));
+    setFixCc({ running: true, status: "Reading the sheet…", plan: null });
+    try {
+      const root = COACH_SHEET_CSV_URL.split("pub?")[0];
+      const page = await fetch(`${root}pubhtml`, { cache: "no-store" }).then((r) => r.text());
+      const tab = [...page.matchAll(/name:\s*"([^"]+)"[^}]*?gid:\s*"(\d+)"/g)].find((m) => /coach\w*\s*change/i.test(m[1]));
+      if (!tab) throw new Error('no published tab called "Coaching Changes" yet');
+      const csv = await fetch(`${root}pub?gid=${tab[2]}&single=true&output=csv`, { cache: "no-store" }).then((r) => r.text());
+      const all = readCoachingChanges(csv).filter((c) => c.problem || c.season === CURRENT_SEASON);
+      const bad = all.filter((c) => c.problem);
+      if (bad.length) throw new Error(bad.map((c) => `${c.team}: ${c.problem}`).join("; "));
+      const byTeam = {};
+      all.forEach((c) => (byTeam[`${c.tierKey}|${c.rosterId}`] = byTeam[`${c.tierKey}|${c.rosterId}`] || []).push(c));
+      const players = all.length ? await j(`${SLEEPER}/players/nfl`) : {};
+      const positionsOf = (id) => (players[id] ? players[id].fantasy_positions || [players[id].position] : []);
+      const plan = { tiers: {}, rows: [] };
+      for (const [key, changes] of Object.entries(byTeam)) {
+        const [tKey, id] = key.split("|"), rosterId = Number(id), leagueId = leagueMap[tKey];
+        const row = (standingsCache[leagueId] || []).find((r) => r.rosterId === rosterId);
+        if (!row) throw new Error(`${tKey} standings haven't loaded`);
+        const closed = stintWeeks(changes), played = gamesOf(row), lastTo = closed[closed.length - 1].to;
+        if (lastTo > played) throw new Error(`${row.team}: week ${lastTo} isn't final yet`);
+        const next = [...changes].sort((a, b) => a.firstWeek - b.firstWeek).pop().newCoach;
+        const league = await j(`${SLEEPER}/league/${leagueId}`);
+        const wk = {};
+        for (let week = 1; week <= played; week++) {
+          say(`${row.team}: week ${week}…`);
+          const games = await j(`${SLEEPER}/league/${leagueId}/matchups/${week}`);
+          const mine = games.find((g) => g.roster_id === rosterId);
+          const opp = mine && games.find((g) => g.matchup_id && g.matchup_id === mine.matchup_id && g.roster_id !== rosterId);
+          if (!mine || !opp) throw new Error(`${row.team}: no week ${week} game in Sleeper`);
+          let spent = 0;
+          if (week <= lastTo) {
+            (await j(`${SLEEPER}/league/${leagueId}/transactions/${week}`) || []).forEach((t) => {
+              if (t.status === "complete" && t.settings && t.settings.waiver_bid && (t.roster_ids || [])[0] === rosterId) spent += t.settings.waiver_bid;
+            });
+          }
+          wk[week] = { a: mine.points || 0, b: opp.points || 0, best: bestLineupPoints(mine, league.roster_positions, positionsOf), spent };
+        }
+        const sum = (from, to, get) => Object.entries(wk).reduce((n, [w, x]) => (w >= from && w <= to ? n + get(x) : n), 0);
+        const round = (n) => Math.round(n * 100) / 100;
+        // Our weekly best lineups run a point or two over Sleeper's Max PF, so
+        // they only decide how to divide Sleeper's own total.
+        const allBest = sum(1, played, (x) => x.best);
+        closed.forEach((c) => Object.assign(c, {
+          w: sum(c.from, c.to, (x) => (x.a > x.b ? 1 : 0)), l: sum(c.from, c.to, (x) => (x.a < x.b ? 1 : 0)), t: sum(c.from, c.to, (x) => (x.a === x.b ? 1 : 0)),
+          pts: round(sum(c.from, c.to, (x) => x.a)), maxPts: round(allBest ? (row.maxPts * sum(c.from, c.to, (x) => x.best)) / allBest : 0),
+          faabUsed: sum(c.from, c.to, (x) => x.spent),
+        }));
+        (plan.tiers[tKey] = plan.tiers[tKey] || {})[rosterId] = closed;
+        const mine = splitTeamRow({ ...row, pts: row.ptsGraded ?? row.pts }, closed);
+        const warn = next.toLowerCase() === row.coach.toLowerCase() ? "" : `The main sheet has ${row.coach}, the Coaching Changes tab has ${next}.`;
+        [...closed, { ...mine, coach: row.coach, from: lastTo + 1, to: played, warn }].forEach((c) => plan.rows.push({ ...c, team: row.team, tKey }));
+      }
+      const had = JSON.stringify(coachStints), want = JSON.stringify(plan.tiers);
+      setFixCc({ running: false, plan: had === want ? null : plan, status: had === want ? (all.length ? "The saved split already matches the sheet." : "The tab has no changes for this season.") : "" });
+    } catch (e) {
+      console.error("Coaching changes failed", e);
+      setFixCc({ running: false, plan: null, status: `Couldn't read the changes: ${e.message}. Nothing was changed.` });
+    }
+  };
+  const saveCoachingChanges = async () => {
+    const { plan } = fixCc;
+    setFixCc((f) => ({ ...f, running: true, status: "Saving…" }));
+    try {
+      await saveSeasonLock(`${CURRENT_SEASON}-coaches`, { tiers: plan.tiers, savedAt: Date.now() });
+      setCoachStints(plan.tiers);
+      setFixCc({ running: false, plan: null, status: "Saved. The Coaches tab and team histories show the split now." });
+    } catch (e) {
+      console.error("Coaching changes: save failed", e);
+      setFixCc((f) => ({ ...f, running: false, status: `Not saved: ${e.message}` }));
+    }
+  };
   // ── Playoff-win X Points correction (2026-12-27, #83) ──
   // "Show changes" only reads. "Save" rewrites the playoff wins, leaving every
   // other award as stored, then re-locks 2023-2025 Season CP. Safe to rerun.
@@ -17437,9 +17614,16 @@ export default function App() {
         const id = leagueMap[t.key];
         const tRows = id ? standingsCache[id] : null;
         if (!tRows) return;
-        tRows.forEach((r) => {
-          if (!r.coach || r.coach === "—") return;
+        tRows.forEach((team) => {
+          if (!team.coach || team.coach === "—") return;
+          // His own games only, if he took over during the season (#85).
+          const closed = closedStintsFor(t.key, team.rosterId);
+          const r = splitTeamRow(team, closed);
           list.push({
+            ...(closed ? {
+              teamRecord: { w: team.w, l: team.l, pts: team.pts },
+              stint: { from: closed[closed.length - 1].to + 1, to: X_SEASON_WEEKS, last: true, share: gamesOf(team) ? gamesOf(r) / gamesOf(team) : 0 },
+            } : {}),
             userId: r.userId,
             name: r.coach,
             avatar: r.avatar,
@@ -17477,7 +17661,27 @@ export default function App() {
       });
     }
     return list;
-  }, [mode, leagueMap, standingsCache]);
+  }, [mode, leagueMap, standingsCache, coachStints]);
+
+  // Coaches who left during this season, as directory-style entries with only
+  // their own games (#85). Kept apart from coachDirectory: they hold no team.
+  const departedCoaches = useMemo(() => {
+    const out = [];
+    Object.entries(coachStints).forEach(([tKey, teams]) => {
+      const rows = standingsCache[leagueMap[tKey]] || [];
+      Object.entries(teams).forEach(([id, closed]) => {
+        const team = rows.find((r) => r.rosterId === Number(id));
+        if (!team) return;
+        closed.forEach((c) => out.push({
+          userId: null, name: c.coach, avatar: null, team: team.team, tierKey: tKey, tierName: (TIERS.find((t) => t.key === tKey) || {}).name,
+          w: c.w, l: c.l, t: c.t, pts: c.pts, ptsGraded: c.pts, maxPts: c.maxPts, faabUsed: c.faabUsed, playerIds: [],
+          rosterId: Number(id), place: null, leagueSize: rows.length, xKey: `${tKey}_${CURRENT_SEASON}_${id}#${c.from}`,
+          stint: { from: c.from, to: c.to, last: false, share: gamesOf(team) ? gamesOf(c) / gamesOf(team) : 0 },
+        }));
+      });
+    });
+    return out;
+  }, [coachStints, standingsCache, leagueMap]);
 
   const [coachSort, setCoachSort] = useState({ key: "promotionScore", dir: "desc" });
   const [coachSearch, setCoachSearch] = useState("");
@@ -17510,8 +17714,15 @@ export default function App() {
       map[key].net += b.bonus || 0;
       map[key].entries.push(b);
     });
+    // A team that changed coaches: each one gets his own share (#85).
+    [...departedCoaches, ...coachDirectory.filter((c) => c.stint)].forEach((c) => {
+      const teamKey = `${c.tierKey}_${CURRENT_SEASON}_${c.rosterId}`;
+      const all = [...streakBonusesLive, ...xPointsLive].filter((e) => e.conf === c.tierKey && e.year === CURRENT_SEASON && e.rosterId === c.rosterId);
+      const entries = stintXPoints(all, c.stint, c.w, c.l);
+      map[c.xKey || teamKey] = { net: entries.reduce((sum, e) => sum + (e.bonus || 0), 0), entries };
+    });
     return map;
-  }, [streakBonusesLive, xPointsLive]);
+  }, [streakBonusesLive, xPointsLive, departedCoaches, coachDirectory]);
 
   // {tierKey_year_rosterId -> {net, entries}} — the Coaches tab hover reads
   // this to show what's behind a coach's modifier total without re-scanning
@@ -17521,13 +17732,16 @@ export default function App() {
   const modifiersByRosterKey = useMemo(() => {
     const map = {};
     manualPenalties.forEach((p) => {
-      const key = `${p.tierKey}_${p.year}_${p.rosterId}`;
+      // A penalty names its coach, so it stays with him if he has since left.
+      const gone = p.year === CURRENT_SEASON && departedCoaches.find((c) =>
+        c.tierKey === p.tierKey && c.rosterId === Number(p.rosterId) && c.name.toLowerCase() === (p.coach || "").trim().toLowerCase());
+      const key = gone ? gone.xKey : `${p.tierKey}_${p.year}_${p.rosterId}`;
       if (!map[key]) map[key] = { net: 0, entries: [] };
       map[key].net += p.points;
       map[key].entries.push(p);
     });
     return map;
-  }, [manualPenalties]);
+  }, [manualPenalties, departedCoaches]);
 
   // Current-season CP for one coach — the exact formula allCoachesTable's
   // Season CP column has used since 2026-08-19, pulled out into its own
@@ -17550,7 +17764,10 @@ export default function App() {
   // Troy's review, same staged rollout Promotion Score itself just went
   // through below.
   const computeCurrentCPFor = (dirEntry) => {
-    const rosterKey = dirEntry ? `${dirEntry.tierKey}_${CURRENT_SEASON}_${dirEntry.rosterId}` : null;
+    const rosterKey = dirEntry ? dirEntry.xKey || `${dirEntry.tierKey}_${CURRENT_SEASON}_${dirEntry.rosterId}` : null;
+    // Part of a season (#85): the scoring average and FAAB are worth a whole
+    // season, so each coach gets them for the share of games he coached.
+    const share = dirEntry && dirEntry.stint ? dirEntry.stint.share : 1;
     const winPoints = dirEntry ? (WIN_POINTS_BY_TIER[dirEntry.tierKey] || 0) * (dirEntry.w || 0) : 0;
     // Average Points Per Game / 4 (confirmed 2026-08-19). "Per game" means
     // games actually played so far (w+l) — before Week 1 that's 0, so this
@@ -17565,14 +17782,14 @@ export default function App() {
     // maxPts are graded alongside, so all three move together.
     const ptsFinished = dirEntry ? (dirEntry.ptsGraded ?? dirEntry.pts) : 0;
     const avgPPG = dirEntry && gamesPlayed > 0 ? ptsFinished / gamesPlayed : 0;
-    const pointsComponent = avgPPG / 4;
+    const pointsComponent = (avgPPG / 4) * share;
     // (starting FAAB budget − used) / 50, confirmed 2026-08-19. If
     // FAAB_STARTING_BUDGET has no entry for CURRENT_SEASON (missed
     // updating it — see the reminder comment there), contribute 0 rather
     // than NaN; the Admin tab warning banner is the actual reminder, not
     // a silently wrong CP number.
     const faabBudget = FAAB_STARTING_BUDGET[CURRENT_SEASON];
-    const faabRemaining = dirEntry && faabBudget != null ? faabBudget - (dirEntry.faabUsed || 0) : null;
+    const faabRemaining = dirEntry && faabBudget != null ? faabBudget * share - (dirEntry.faabUsed || 0) : null;
     const faabComponent = faabRemaining != null ? faabRemaining / 50 : 0;
     // Place, 2026-08-27: 0 by default, every season, all the way through
     // Week 17 — see confirmedPlaceFor's comment for why this can't be a
@@ -17582,7 +17799,7 @@ export default function App() {
     // to HISTORICAL_FINAL_ORDER (the same end-of-season step already done
     // for every past year), this picks up the real number automatically —
     // no code change needed at that point.
-    const confirmedPlace = dirEntry ? confirmedPlaceFor(CURRENT_SEASON, dirEntry.tierKey, dirEntry.team, dirEntry.rosterId) : null;
+    const confirmedPlace = dirEntry && !(dirEntry.stint && !dirEntry.stint.last) ? confirmedPlaceFor(CURRENT_SEASON, dirEntry.tierKey, dirEntry.team, dirEntry.rosterId) : null;
     const placeComponent = confirmedPlace != null ? cpForPlace(dirEntry.tierKey, confirmedPlace) : 0;
     const subtotal =
       winPoints +
@@ -17708,13 +17925,18 @@ export default function App() {
     // rule for no history) instead of not appearing at all. The sheet's
     // "retired" placeholder isn't a coach and is left out.
     const claimed = new Set();
+    // A coach who left this season keeps his row, with the games he coached (#85).
+    const left = [...departedCoaches];
     const careerRows = Object.entries(CAREER_STATS).map(([lowerName, entries]) => {
-      const dirEntry = resolveDirEntryForCareerKey(lowerName);
+      let dirEntry = resolveDirEntryForCareerKey(lowerName);
+      const i = dirEntry ? -1 : left.findIndex((c) => c.name.toLowerCase() === lowerName);
+      if (i >= 0) return [lowerName, entries, left.splice(i, 1)[0]];
       if (dirEntry) claimed.add(`${dirEntry.tierKey}:${dirEntry.rosterId}`);
       return [lowerName, entries, dirEntry];
     });
     const newRows = coachDirectory
       .filter((c) => !claimed.has(`${c.tierKey}:${c.rosterId}`) && c.name.trim().toLowerCase() !== "retired")
+      .concat(left)
       .map((c) => [c.name.toLowerCase(), [{ tierKey: c.tierKey, team: c.team, stats: {} }], c]);
     return careerRows.concat(newRows).map(([lowerName, entries, dirEntry]) => {
       const match = dirEntry ? entries.find((e) => e.tierKey === dirEntry.tierKey) : null;
@@ -17747,7 +17969,8 @@ export default function App() {
       // the coachDirectory.find and CAREER_STATS lookup this row already
       // did) — same formula, just without the redundant relookup.
       const careerBonus = dirEntry ? num0(s["Career Avg CP"]) / 10 + num0(s["Career CP"]) / 100 : 0;
-      const promotionScore = dirEntry ? currentCP + careerBonus : -Infinity;
+      const departed = Boolean(dirEntry && dirEntry.stint && !dirEntry.stint.last);
+      const promotionScore = dirEntry && !departed ? currentCP + careerBonus : -Infinity;
       // Kept only for the Promotion Score hover's audit line below — the
       // sheet's own PromotionScore column, not used for ranking/display
       // anywhere else anymore now that promotionScore above is computed
@@ -17758,7 +17981,7 @@ export default function App() {
       // Seat type for the row colour: the name's own tag, or "Legacy" in the
       // sheet's status column for a Legacy coach whose name has no L tag.
       const family = dirEntry ? coachTagFamily(dirEntry.name) : "plain";
-      const sheetStatus = dirEntry ? sheetStatusByRosterKey[`${dirEntry.tierKey}:${dirEntry.rosterId}`] || "" : "";
+      const sheetStatus = dirEntry && !departed ? sheetStatusByRosterKey[`${dirEntry.tierKey}:${dirEntry.rosterId}`] || "" : "";
       const seatType = family !== "plain" ? family : /^legacy/i.test(sheetStatus) ? "l" : /^rookie/i.test(sheetStatus) ? "rookie" : null;
       // Career W-L, Win % and points include this season, as on the sheet.
       const career = careerWithSeason(s, dirEntry);
@@ -17772,6 +17995,9 @@ export default function App() {
       const seasonIsCareer = !(cpOnFile > 0) && (seatType === "rookie" || ((seatType === "int" || seatType === "l") && noEarlierSeasons));
       return {
         seatType,
+        departed,
+        stint: dirEntry ? dirEntry.stint : undefined,
+        xKey: dirEntry ? dirEntry.xKey : undefined,
         firstSeason,
         name: dirEntry ? dirEntry.name : lowerName,
         team: chosen.team,
@@ -17810,7 +18036,7 @@ export default function App() {
               winPct: dirEntry.w + dirEntry.l ? (100 * dirEntry.w) / (dirEntry.w + dirEntry.l) : -Infinity,
               totalPts: dirEntry.pts,
               record: dirEntry.w + dirEntry.l ? `${dirEntry.w}-${dirEntry.l}` : null,
-              finish: confirmedPlace || dirEntry.place || Infinity,
+              finish: confirmedPlace || dirEntry.place || (departed ? 999 : Infinity),
             }
           : null,
         finishIsFinal: Boolean(confirmedPlace),
@@ -17827,7 +18053,7 @@ export default function App() {
         currentTierKey: dirEntry ? dirEntry.tierKey : undefined,
       };
     });
-  }, [coachDirectory, liveCoachStats, streakTotalsByRosterKey, modifiersByRosterKey, sheetStatusByRosterKey]);
+  }, [coachDirectory, departedCoaches, liveCoachStats, streakTotalsByRosterKey, modifiersByRosterKey, sheetStatusByRosterKey]);
 
   const sortedCoachesTable = useMemo(() => {
     let arr = allCoachesTable.filter((r) => !coachSeatFilter || r.seatType === coachSeatFilter);
@@ -17919,7 +18145,7 @@ export default function App() {
   // season's record, not the coach's career totals.
   const openCoachProfile = (name, currentStats) => {
     const hit = coachDirectory.find((c) => c.name.toLowerCase() === (name || "").toLowerCase());
-    const base = hit || { name, avatar: null, team: null, tierKey: null, tierName: null };
+    const base = hit || departedCoaches.find((c) => c.name.toLowerCase() === (name || "").toLowerCase()) || { name, avatar: null, team: null, tierKey: null, tierName: null };
     setSelectedCoach(currentStats ? { ...base, currentStats } : base);
   };
 
@@ -17975,7 +18201,7 @@ export default function App() {
   const historySeasonCacheRef = useRef({}); // leagueId -> promise of rows
   const loadTeamHistory = async (tKey, rosterId) => {
     const cache = historySeasonCacheRef.current;
-    const seasons = {};
+    const seasons = {}, stints = {};
     const years = Object.keys(LEAGUE_HISTORY).map(Number).filter((y) => y >= 2023 && y < CURRENT_SEASON);
     const [awards] = await Promise.all([
       getXPointsForRoster(tKey, rosterId).catch((e) => {
@@ -17993,6 +18219,10 @@ export default function App() {
             });
           cache[id].catch(() => delete cache[id]);
         }
+        if (year >= 2026) {
+          const d = await getSeasonLock(`${year}-coaches`).catch(() => null);
+          stints[year] = (d && d.tiers && d.tiers[tKey] && d.tiers[tKey][rosterId]) || null;
+        }
         try {
           seasons[year] = (await cache[id]).find((r) => r.rosterId === rosterId) || null;
         } catch (e) {
@@ -18001,7 +18231,7 @@ export default function App() {
         }
       }),
     ]);
-    return { seasons, awards };
+    return { seasons, awards, stints };
   };
   const currentTeamRow = (tKey, rosterId) =>
     (mode === "live" && (standingsCache[leagueMap[tKey]] || []).find((r) => r.rosterId === Number(rosterId))) || null;
@@ -18187,7 +18417,7 @@ export default function App() {
         // existing League-Strength-only columns at Troy's request — same
         // rosterKey lookup the Coaches-tab hover already uses for X Pts/
         // Penalties, so this reads as the same numbers, not a re-derivation.
-        const rosterKey = `${r.currentTierKey || r.tierKey}_${CURRENT_SEASON}_${r.rosterId}`;
+        const rosterKey = r.xKey || `${r.currentTierKey || r.tierKey}_${CURRENT_SEASON}_${r.rosterId}`;
         const xPts = streakTotalsByRosterKey[rosterKey]?.net || 0;
         const penalties = modifiersByRosterKey[rosterKey]?.net || 0;
         return {
@@ -18450,7 +18680,13 @@ export default function App() {
   // explicit sort regardless. Kept as a useMemo (not a module constant)
   // since both club300Historical and club300Live change at runtime.
   const club300All = useMemo(() => {
-    const currentLive = club300Live.filter((r) => r.year === CURRENT_SEASON);
+    // The live list is rewritten with today's coach, so a game from before a
+    // coaching change is put back under whoever coached it (#85).
+    const currentLive = club300Live.filter((r) => r.year === CURRENT_SEASON).map((r) => {
+      const tKey = CONF_TO_TIER_KEY[r.conf] || r.conf;
+      const was = coachStints[tKey] && (closedStintsFor(tKey, rosterIdForTeam(tKey, r.team)) || []).find((c) => r.week >= c.from && r.week <= c.to);
+      return was ? { ...r, coach: was.coach } : r;
+    });
     const merged = currentLive.length ? [...club300Historical, ...currentLive] : club300Historical;
     const seen = new Set();
     const deduped = [];
@@ -18464,7 +18700,7 @@ export default function App() {
       deduped.push(r);
     });
     return deduped.sort((a, b) => b.pts - a.pts);
-  }, [club300Historical, club300Live]);
+  }, [club300Historical, club300Live, coachStints]);
   const club300TopCoaches = useMemo(() => tally(club300All, (r) => r.coach).slice(0, 10), [club300All]);
   const club300TopTeams = useMemo(() => tally(club300All, (r) => r.team).slice(0, 8), [club300All]);
   // Resolved through CONF_TO_TIER_KEY (not raw r.conf) so a rebranded
@@ -19945,7 +20181,7 @@ export default function App() {
                       // roster slot, not a person) which share the -Infinity
                       // signal but carry all-zero stats. See mistakes.md #41's
                       // follow-up note on the "available"/"justin_white" shape.
-                      const isRetired = r.promotionScore === -Infinity && r.cp > 0;
+                      const isRetired = r.promotionScore === -Infinity && (r.cp > 0 || r.departed);
                       const isMatch =
                         coachSearchLower &&
                         (r.name.toLowerCase().includes(coachSearchLower) || r.team.toLowerCase().includes(coachSearchLower));
@@ -19994,6 +20230,11 @@ export default function App() {
                         <button type="button" onClick={() => openTeamProfile(r, r.tierKey)} style={{ color: "inherit" }}>
                           {r.team}
                         </button>
+                        {r.stint && (
+                          <div className="text-[11px]" style={{ color: C.slate }}>
+                            {r.stint.last ? `from wk ${r.stint.from}` : stintWeeksLabel(r.stint)}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2 whitespace-nowrap uppercase text-xs text-center" style={{ color: C.slate }}>
                         <button
@@ -20010,7 +20251,7 @@ export default function App() {
                       <td className="px-3 py-2 text-center relative">
                         {coachSeasonView ? (
                           <span style={{ color: C.chalk }} title={r.finishIsFinal ? "Final place" : "Current league standing; final once week 17 is settled"}>
-                            {Number.isFinite(r.finish) ? `${r.finish} of ${r.leagueSize}` : "—"}
+                            {Number.isFinite(r.finish) && !r.departed ? `${r.finish} of ${r.leagueSize}` : "—"}
                           </span>
                         ) : r.promotionScore === -Infinity ? (
                           <span style={{ color: C.chalk }}>—</span>
@@ -20054,7 +20295,7 @@ export default function App() {
                       </td>
                       <td className="px-3 py-2 text-center relative">
                         {(() => {
-                          const key = `${r.currentTierKey || r.tierKey}_${CURRENT_SEASON}_${r.rosterId}`;
+                          const key = r.xKey || `${r.currentTierKey || r.tierKey}_${CURRENT_SEASON}_${r.rosterId}`;
                           const streakMods = streakTotalsByRosterKey[key];
                           const manualMods = modifiersByRosterKey[key];
                           // Live preview only — reuses the exact same confirmed
@@ -21420,6 +21661,53 @@ export default function App() {
                 </div>
                 <div style={{ margin: "16px 0", padding: 12, border: `1px dashed ${C.line}`, borderRadius: 6 }}>
                   <div style={{ fontSize: 12, color: C.slate, marginBottom: 8 }}>
+                    Split a season between coaches, from the sheet's Coaching Changes tab. Use it after adding a row, once the old
+                    coach's last week is final. Checking saves nothing.
+                  </div>
+                  <button
+                    onClick={showCoachingChanges}
+                    disabled={fixCc.running || mode !== "live"}
+                    style={{ padding: "8px 14px", borderRadius: 4, border: `1px solid ${C.gold}`, background: "transparent", color: C.gold, fontWeight: 600 }}
+                  >
+                    {fixCc.running ? "Working…" : "Check coaching changes"}
+                  </button>
+                  {fixCc.status && (
+                    <div style={{ marginTop: 8, fontSize: 11, color: C.slate, fontFamily: "'IBM Plex Mono', monospace" }}>{fixCc.status}</div>
+                  )}
+                  {fixCc.plan && (
+                    <>
+                      {fixCc.plan.rows.length ? (
+                        <div className="mt-3" style={{ overflowX: "auto" }}>
+                          <table className="text-sm" style={{ margin: "0 auto", borderCollapse: "collapse" }}>
+                            <thead className="text-xs uppercase" style={{ color: C.slate }}>
+                              <tr>{["Team", "Coach", "Weeks", "W–L", "Points", "Pts/Max", "FAAB spent"].map((h) => <th key={h} className="px-2 py-1 text-center">{h}</th>)}</tr>
+                            </thead>
+                            <tbody>
+                              {fixCc.plan.rows.map((c) => (
+                                <tr key={`${c.tKey}${c.team}${c.from}`} style={{ borderTop: `1px solid ${C.line}` }}>
+                                  {[c.team, c.coach, `${c.from}–${c.to}`, `${c.w}–${c.l}${c.t ? `–${c.t}` : ""}`, fmt(c.pts), c.maxPts ? ratio3(c.pts / c.maxPts) : "—", c.faabUsed].map((v, k) => (
+                                    <td key={k} className="px-2 py-1 text-center">{v}</td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : <div className="text-sm mt-3">The tab has no changes for this season. Saving removes the split that's stored now.</div>}
+                      {fixCc.plan.rows.filter((c) => c.warn).map((c) => <div key={c.team} className="text-sm mt-2" style={{ color: C.ember }}>{c.team}: {c.warn}</div>)}
+                      <button
+                        onClick={saveCoachingChanges}
+                        disabled={fixCc.running}
+                        className="mt-3"
+                        style={{ padding: "8px 14px", borderRadius: 4, border: `1px solid ${C.gold}`, background: C.gold, color: C.ink, fontWeight: 600 }}
+                      >
+                        Save this split
+                      </button>
+                    </>
+                  )}
+                </div>
+                <div style={{ margin: "16px 0", padding: 12, border: `1px dashed ${C.line}`, borderRadius: 6 }}>
+                  <div style={{ fontSize: 12, color: C.slate, marginBottom: 8 }}>
                     Correct the X Points for playoff wins, 2023 through {CURRENT_SEASON}. Showing the changes saves nothing.
                   </div>
                   <button
@@ -22004,6 +22292,7 @@ export default function App() {
         sheetRosterLinks={sheetRosterLinks}
         loadHistory={loadTeamHistory}
         currentRow={currentTeamRow}
+        stintsFor={closedStintsFor}
         club300={club300All}
         trophies={coachTrophiesHistorical}
       />
