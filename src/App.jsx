@@ -1753,7 +1753,7 @@ const readCoachingChanges = (csvText) => {
   if (at < 0) throw new Error("the tab needs a heading row with Team and First week");
   const col = (re, not) => rows[at].findIndex((c) => re.test(c) && !(not && not.test(c)));
   const cols = {
-    season: col(/season|year/i), league: col(/league|tier|conf/i), team: col(/team/i),
+    season: col(/eason|year/i), league: col(/league|tier|conf/i), team: col(/team/i),
     old: col(/old|retire|previous|former|outgoing/i, /week/i), next: col(/new|interim|incoming|replace/i, /week/i), week: col(/week/i),
   };
   const missing = Object.keys(cols).filter((k) => cols[k] < 0);
@@ -1766,7 +1766,10 @@ const readCoachingChanges = (csvText) => {
     const ids = Object.entries((tier && ROSTER_IDENTITY[LEAGUE_HISTORY[CURRENT_SEASON][tier.key]]) || {});
     const want = squash(r[cols.team]);
     const exact = ids.filter(([, n]) => squash(n) === want);
-    const near = exact.length ? exact : ids.filter(([, n]) => squash(n).startsWith(want) || want.startsWith(squash(n)));
+    // Short names as on the brackets ("Texas" is the Longhorns, not Texas A&M).
+    const order = tier && HISTORICAL_FINAL_ORDER[2025][tier.key], place = order ? order.findIndex((n) => squash(n) === want) : -1;
+    const short = place < 0 ? [] : ids.filter(([id]) => Number(id) === FINAL_ORDER_ROSTER_IDS[2025][tier.key][place]);
+    const near = exact.length ? exact : short.length ? short : ids.filter(([, n]) => squash(n).startsWith(want) || want.startsWith(squash(n)));
     const problem = !tier ? `league "${lg}" not recognised` : near.length !== 1 ? `team "${r[cols.team]}" not found in ${tier.key}`
       : !(season >= 2026) ? "season must be 2026 or later" : !(firstWeek >= 2 && firstWeek <= 17) ? "first week must be 2 to 17"
       : !r[cols.old] || !r[cols.next] ? "needs both coaches" : null;
@@ -15853,7 +15856,7 @@ export default function App() {
       const tab = [...page.matchAll(/name:\s*"([^"]+)"[^}]*?gid:\s*"(\d+)"/g)].find((m) => /coach\w*\s*change/i.test(m[1]));
       if (!tab) throw new Error('no published tab called "Coaching Changes" yet');
       const csv = await fetch(`${root}pub?gid=${tab[2]}&single=true&output=csv`, { cache: "no-store" }).then((r) => r.text());
-      const all = readCoachingChanges(csv).filter((c) => c.problem || c.season === CURRENT_SEASON);
+      const all = readCoachingChanges(csv).filter((c) => c.season === CURRENT_SEASON || !(c.season >= 2026));
       const bad = all.filter((c) => c.problem);
       if (bad.length) throw new Error(bad.map((c) => `${c.team}: ${c.problem}`).join("; "));
       const byTeam = {};
