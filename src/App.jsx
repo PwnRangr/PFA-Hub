@@ -797,7 +797,19 @@ const SEAT_STYLES = {
   l: { label: "Legacy", color: "#B79CF2", row: "rgba(150,110,235,0.20)" },
   rookie: { label: "Rookie", color: "#7BE0A3", row: "rgba(87,190,125,0.15)" },
 };
-const isInterimTag = (coachName) => /\bint\d*$/i.test((coachName || "").trim());
+// Tags can also name the season the job started, then a count: "int26.1" is the
+// first interim job of 2026 (Troy, 2026-12-27, #84). That tag never repeats, so
+// unlike a bare int# it always means one coach. The job keeps its tag for as
+// long as the coach keeps the team, even into later seasons.
+const COACH_TAG = /\s+((int|l)\d*(\.\d+)?)$/i;
+const splitCoachTag = (name) => {
+  const text = (name || "").trim();
+  const m = text.match(COACH_TAG);
+  return m
+    ? { base: text.slice(0, m.index), tag: m[1].toLowerCase(), family: m[2].toLowerCase(), dated: Boolean(m[3]) }
+    : { base: text, tag: "", family: "plain", dated: false };
+};
+const isInterimTag = (coachName) => splitCoachTag(coachName).family === "int";
 // Puts the sheet's coach names (with their int/L tags) on standings rows, and
 // its team names on rosters Sleeper has none for. Used both when the sheet
 // arrives after the standings and when standings finish loading after the
@@ -815,7 +827,7 @@ const withSheetNames = (rows, tierKey, tags, teamNames) => {
   });
   return changed ? next : rows;
 };
-const isLegacySeat = (coachName, status) => /\sl\d*$/i.test((coachName || "").trim()) || /^legacy/i.test(status || "");
+const isLegacySeat = (coachName, status) => splitCoachTag(coachName).family === "l" || /^legacy/i.test(status || "");
 // The sheet's "PLAYOFF contract" status: keeps the team only by making the playoffs.
 const isPlayoffContract = (status) => /playoff\s*contract/i.test(status || "");
 // "2027 contract" during 2026 = the coach is staying on next year (Troy,
@@ -3626,8 +3638,8 @@ const RELEGATION_LOSSES_HISTORICAL = [
   { coach: "SKOLLLLLL", tierKey: "GLIAC", year: 2022, team: "Lake Superior" },
   { coach: "Ghostface36", tierKey: "FLHS", year: 2022, team: "Stoneman Douglas" },
 ];
-const shameKeyFor = (name) => (name || "").trim().replace(/\s+(?:int\d*|l\d*)$/i, "").toLowerCase();
-const shameTagOf = (name) => ((name || "").trim().toLowerCase().match(/\s(l|int)\d*$/) || [])[1] || "";
+const shameKeyFor = (name) => splitCoachTag(name).base.toLowerCase();
+const shameTagOf = (name) => (splitCoachTag(name).tag ? splitCoachTag(name).family : "");
 // A tagged seat is its own coach (Troy, 2026-12-24), so it doesn't show a loss
 // recorded under the plain name, or the reverse.
 const relegationLossesFor = (name) =>
@@ -3669,10 +3681,10 @@ const legacyTrophiesFor = (allTrophies, name) => {
   const all = allTrophies || {};
   const key = (name || "").toLowerCase().trim();
   const own = all[key] || [];
-  if (!key || /\s(l|int)\d*$/.test(key)) return own;
+  if (!key || splitCoachTag(key).tag) return own;
   const extra = [];
   Object.keys(all).forEach((k) => {
-    if (k !== key && k.replace(/\s+l\d*$/, "") === key) extra.push(...(all[k] || []));
+    if (k !== key && splitCoachTag(k).family === "l" && splitCoachTag(k).base === key) extra.push(...(all[k] || []));
   });
   const seen = new Set(own.map((t) => `${t.award}|${t.league}|${t.year}`));
   return own.concat(extra.filter((t) => !seen.has(`${t.award}|${t.league}|${t.year}`)));
@@ -3736,7 +3748,14 @@ const careerWithSeason = (stats, live) => {
 function CoachProfileModal({ coach, onClose, coachTrophies }) {
   if (!coach) return null;
   const isCurrentSeason = Boolean(coach.currentStats);
-  const entries = CAREER_STATS[coach.name.toLowerCase()] || [];
+  // A seat retagged since the career data was compiled still finds it by team.
+  const tagged = splitCoachTag(coach.name);
+  const sameSeat = ([key, list]) => {
+    const t = splitCoachTag(key);
+    return Boolean(tagged.tag) && t.family === tagged.family && t.base === tagged.base.toLowerCase() && !(t.dated && tagged.dated) &&
+      list.some((e) => e.tierKey === coach.tierKey && normTeamKey(e.team) === normTeamKey(coach.team));
+  };
+  const entries = CAREER_STATS[coach.name.toLowerCase()] || (Object.entries(CAREER_STATS).find(sameSeat) || [])[1] || [];
   // Only ever show the entry for the league this coach is CURRENTLY in —
   // a coach who's held multiple teams over their career has genuinely
   // different records per league, and showing the wrong one would be
@@ -17619,13 +17638,10 @@ export default function App() {
   // on first. tierKey-only and then the old exact-name comparison are kept
   // as fallbacks, for a plain no-suffix coach (most of the roster) and as a
   // last resort respectively; neither on its own would have caught this.
-  const stripCoachTagSuffix = (name) => (name || "").trim().replace(/\s+(?:int\d*|l\d*)$/i, "").toLowerCase();
+  const stripCoachTagSuffix = (name) => splitCoachTag(name).base.toLowerCase();
   const normCoachTeam = (t) => (t || "").replace(/\s+/g, " ").trim().toLowerCase();
   // "plain", "l" or "int" -- the suffix type, ignoring its number.
-  const coachTagFamily = (name) => {
-    const m = (name || "").trim().toLowerCase().match(/\s(l|int)\d*$/);
-    return m ? m[1] : "plain";
-  };
+  const coachTagFamily = (name) => splitCoachTag(name).family;
   const resolveDirEntryForCareerKey = (lowerName) => {
     const entries = CAREER_STATS[lowerName];
     // No career data at all for this name (a brand-new coach, zero history)
@@ -17642,9 +17658,19 @@ export default function App() {
     // "DirtyByrd30") matched the plain one.
     const keyFamily = coachTagFamily(lowerName);
     const candidates = coachDirectory.filter((c) => stripCoachTagSuffix(c.name) === baseName && coachTagFamily(c.name) === keyFamily);
+    // A dated tag (int26.1) is one job for good: it matches only itself. Between
+    // a dated tag and an old-style one, only the same team counts, so a seat
+    // keeps its history when it's retagged (#84).
+    const keyTag = splitCoachTag(lowerName);
+    const sameTeam = (c) => entries.some((e) => e.team !== "—" && normCoachTeam(e.team) === normCoachTeam(c.team));
+    if (keyTag.dated) {
+      return candidates.find((c) => splitCoachTag(c.name).tag === keyTag.tag) || candidates.find((c) => !splitCoachTag(c.name).dated && sameTeam(c)) || null;
+    }
+    const undated = candidates.filter((c) => !splitCoachTag(c.name).dated);
     return (
-      candidates.find((c) => entries.some((e) => e.team !== "—" && normCoachTeam(e.team) === normCoachTeam(c.team))) ||
-      candidates.find((c) => entries.some((e) => e.tierKey === c.tierKey)) ||
+      undated.find(sameTeam) ||
+      candidates.find(sameTeam) ||
+      undated.find((c) => entries.some((e) => e.tierKey === c.tierKey)) ||
       coachDirectory.find((c) => c.name.toLowerCase() === lowerName) ||
       null
     );
@@ -18055,15 +18081,16 @@ export default function App() {
   // keeps one person's teams together and so the tag can render as a badge.
   const dirGroups = useMemo(() => {
     const splitTag = (name) => {
-      const m = /^(.*?)\s+((?:int|l)\d*)$/i.exec(name || "");
-      return m ? { base: m[1], tag: m[2].toLowerCase() } : { base: name || "", tag: "" };
+      const { base, tag } = splitCoachTag(name);
+      return { base, tag };
     };
     // Sort on base name, then tag letters, then tag number as a NUMBER so a
     // future "l10" lands after "l2" instead of before it.
     const sortKey = (c) => {
       const { base, tag } = splitTag(c.name);
-      const digits = tag.replace(/\D/g, "");
-      return [base.toLowerCase(), tag.replace(/\d/g, ""), digits ? parseInt(digits, 10) : -1];
+      const [main, count] = tag.replace(/[a-z]/g, "").split(".");
+      // int2 < int10 < int26.1 < int26.2 < int26.10 < int27.1
+      return [base.toLowerCase(), tag.replace(/[\d.]/g, ""), (main ? parseInt(main, 10) : -1) * 1000 + (count ? parseInt(count, 10) : 0)];
     };
     const cmp = (a, b) => {
       const ka = sortKey(a), kb = sortKey(b);
