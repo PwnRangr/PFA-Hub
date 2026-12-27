@@ -762,6 +762,20 @@ export async function setXPointsProcessedWeek(year, throughWeek) {
   await fs.setDoc(fs.doc(db, "xPointsProcessed", String(year)), { throughWeek, updatedAt: Date.now() });
 }
 
+// One team's awards, every season, for the team popup's history (2026-12-27,
+// #79). Two equality filters, so Firestore needs no extra index, and it reads
+// only that team's own docs. Same public read as the rest of the collection.
+export async function getXPointsForRoster(tierKey, rosterId) {
+  if (!firebaseReady) {
+    return Object.values(localGet("pfa-xpoints-live") || {}).filter((e) => e.conf === tierKey && e.rosterId === Number(rosterId));
+  }
+  await ensureDb();
+  const snap = await fs.getDocs(
+    fs.query(fs.collection(db, "xPointsLive"), fs.where("conf", "==", tierKey), fs.where("rosterId", "==", Number(rosterId)))
+  );
+  return snap.docs.map((d) => d.data());
+}
+
 // `year` (optional, 2026-12-18): same as watchStreakBonusesLive above —
 // one season's docs (~500 of ~2,700), or every season when omitted.
 export function watchXPointsLive(cb, year) {

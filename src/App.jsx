@@ -57,6 +57,7 @@ import {
   setAvailableTeamOverride,
   getSeasonLock,
   saveSeasonLock,
+  getXPointsForRoster,
   replaceStreakBonusesForTierYear,
 } from "./storage.js";
 import { onAuthChange, logoutUser } from "./auth.js";
@@ -4221,7 +4222,179 @@ function canonicalTeamName(leagueId, rosterId, fallback) {
   return name || fallback;
 }
 
-function TeamProfileModal({ team, onClose, draftPicks, draftPicksLoading, sheetRosterLinks }) {
+// ── Team history (Troy, 2026-12-27, #79) ──
+// A team is its Sleeper roster id, so history follows it through a name change
+// (his call). These are the names it played under before, by last season used.
+// The short name for every past season is in HISTORICAL_FINAL_ORDER; full names
+// are needed to match 300 Club and Trophy Room entries.
+const FORMER_TEAM_NAMES = {
+  "BIG XII": { 8: { name: "Northern Iowa Panthers", through: 2023 } },
+  ACC: { 14: { name: "Maryland Terrapins", through: 2023 } },
+  TEN: {
+    2: { name: "Cal Poly Mustangs", through: 2023 },
+    5: { name: "Boise State Broncos", through: 2023 },
+    7: { name: "San Diego State Aztecs", through: 2023 },
+    9: { name: "Arizona State Sun Devils", through: 2023 },
+    10: { name: "Stanford Cardinal", through: 2023 },
+    11: { name: "Washington State Cougars", through: 2023 },
+    12: { name: "Colorado Buffaloes", through: 2023 },
+    13: { name: "Arizona Wildcats", through: 2023 },
+    14: { name: "Oregon State Beavers", through: 2023 },
+    15: { name: "Portland State Vikings", through: 2023 },
+    16: { name: "Eastern Washington Eagles", through: 2023 },
+  },
+  FLHS: { 14: { name: "Southwest Eagles", through: 2025 } },
+};
+const teamNameIn = (tierKey, rosterId, year) => {
+  const former = (FORMER_TEAM_NAMES[tierKey] || {})[rosterId];
+  return former && year <= former.through ? former.name : canonicalTeamName(LEAGUE_HISTORY[CURRENT_SEASON][tierKey], rosterId, null);
+};
+// Popups opened from the 300 and 4000 Club lists only carry a name, which may
+// be an old one.
+const rosterIdForTeam = (tierKey, name) => {
+  const key = normTeamKey(name);
+  const now = Object.entries(ROSTER_IDENTITY[LEAGUE_HISTORY[CURRENT_SEASON][tierKey]] || {}).find(([, n]) => normTeamKey(n) === key);
+  const old = Object.entries(FORMER_TEAM_NAMES[tierKey] || {}).find(([, f]) => normTeamKey(f.name) === key);
+  const hit = now || old;
+  return hit ? Number(hit[0]) : null;
+};
+// Final place in a finished season, or null. 2023 on goes by roster id. 2022 has
+// no ids on file, so it goes by the name the same roster had in 2023; all 232
+// teams match exactly one 2022 entry.
+const finalPlaceIn = (tierKey, rosterId, year) => {
+  const order = (HISTORICAL_FINAL_ORDER[year] || {})[tierKey];
+  if (!order) return null;
+  const idx = (y) => ((FINAL_ORDER_ROSTER_IDS[y] || {})[tierKey] || []).indexOf(Number(rosterId));
+  let i = idx(year);
+  if (year === 2022) {
+    const in2023 = idx(2023);
+    i = in2023 < 0 ? -1 : order.indexOf(HISTORICAL_FINAL_ORDER[2023][tierKey][in2023]);
+  }
+  return i < 0 ? null : { place: i + 1, of: order.length };
+};
+// "2025 (wks 3, 7) · 2024 (wk 11)"
+const weeksByYear = (entries) => {
+  const by = {};
+  entries.forEach((e) => (by[e.year] = by[e.year] || []).push(e.week));
+  return Object.keys(by).sort((a, b) => b - a)
+    .map((y) => `${y} (${by[y].length > 1 ? "wks" : "wk"} ${by[y].sort((a, b) => a - b).join(", ")})`).join(" · ");
+};
+
+// `load(tierKey, rosterId)` resolves to { seasons: {year: row|null}, awards: []|null };
+// null means that part couldn't be read, which is said rather than shown as none.
+function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
+  const [data, setData] = useState(null);
+  const [sort, setSort] = useState({ key: "year", dir: "desc" });
+  useEffect(() => {
+    let live = true;
+    load(tierKey, rosterId).then((d) => live && setData(d));
+    return () => { live = false; };
+  }, [tierKey, rosterId]);
+  const league = TIER_TROPHY_LEAGUE[tierKey];
+  const years = Object.keys(LEAGUE_HISTORY).map(Number).sort((a, b) => b - a);
+  const nameNow = teamNameIn(tierKey, rosterId, CURRENT_SEASON);
+
+  const yearly = [];
+  years.forEach((year) => ALLIANCE_AWARD_TYPES.forEach((type) => {
+    const w = (ALLIANCE_AWARDS[year] || {})[type.key];
+    if (w && w.tierKey === tierKey && normTeamKey(w.team) === normTeamKey(teamNameIn(tierKey, rosterId, year))) yearly.push({ year, type, coach: w.coach });
+  }));
+  const seasons = years.map((year) => {
+    const isNow = year === Number(CURRENT_SEASON);
+    const row = isNow ? current : data && data.seasons[year];
+    const final = finalPlaceIn(tierKey, rosterId, year);
+    const award = yearly.find((a) => a.year === year);
+    const known = final && final.place === 1 ? findChampionCoach(trophies, league, year) : null;
+    const name = teamNameIn(tierKey, rosterId, year);
+    const played = row && row.w + row.l + (row.t || 0) > 0;
+    return {
+      year, final, isNow, played,
+      oldName: name !== nameNow ? name : null,
+      coach: row && row.coach !== "—" ? row.coach : (award && award.coach) || known || null,
+      record: played ? `${row.w}–${row.l}${row.t ? `–${row.t}` : ""}` : null,
+      winPct: played ? row.w / (row.w + row.l + (row.t || 0)) : null,
+      pts: played ? row.pts : null,
+      place: final ? final.place : isNow && row ? row.place : null,
+    };
+  });
+  const rows = sortRowsBy(seasons, sort, (r, k) => r[k]);
+
+  const got = (kind) => ((data && data.awards) || []).filter((a) => a.kind === kind);
+  const yearsOf = (list) => [...new Set(list.map((a) => a.year))].sort((a, b) => b - a).join(", ");
+  const conf = got("conf8Winner").concat(got("conf16Winner"));
+  const games300 = club300.filter((g) =>
+    (CONF_TO_TIER_KEY[g.conf] || g.conf) === tierKey && normTeamKey(g.team) === normTeamKey(teamNameIn(tierKey, rosterId, g.year)));
+  const titles = seasons.filter((r) => r.final && r.final.place === 1);
+  // Leagues with neither divisions nor conferences crown one regular-season winner.
+  const flatLeague = conf.length > 0 && tierKey !== "NFL" && !TWO_CONF_NAMES[tierKey];
+  const honors = [
+    titles.length && { icon: "League Champion", label: "League champion", text: titles.map((r) => r.year).join(", ") },
+    ...yearly.map((a) => ({ icon: a.type.label, label: a.type.label, text: `${a.year}, ${a.coach}` })),
+    conf.length && { label: flatLeague ? "Regular-season title" : "Conference title", text: yearsOf(conf) },
+    got("divisionWinner").length && { label: "Division title", text: yearsOf(got("divisionWinner")) },
+    got("allianceWeeklyHigh").length && { label: "Weekly Alliance high", n: got("allianceWeeklyHigh").length, text: weeksByYear(got("allianceWeeklyHigh")) },
+    got("leagueWeeklyHigh").length && { label: "Weekly league high", n: got("leagueWeeklyHigh").length, text: weeksByYear(got("leagueWeeklyHigh")) },
+    games300.length && { label: "300-point games", n: games300.length, text: games300.map((g) => `${g.pts.toFixed(2)}, ${g.year} wk ${g.week} (${g.coach})`).join(" · ") },
+  ].filter(Boolean);
+
+  const mono = { fontFamily: "'IBM Plex Mono', monospace", whiteSpace: "nowrap" };
+  const head = { sort, setSort };
+  return (
+    <div>
+      <table className="w-full text-sm" style={{ borderCollapse: "collapse" }}>
+        <thead className="text-xs uppercase">
+          <tr>
+            <SortTH label="Year" sortKey="year" {...head} />
+            <SortTH label="Coach" sortKey="coach" defaultDir="asc" {...head} />
+            <SortTH label="W–L" sortKey="winPct" {...head} />
+            <SortTH label="Points" sortKey="pts" {...head} />
+            <SortTH label="Finish" sortKey="place" defaultDir="asc" {...head} />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.year} style={{ borderTop: `1px solid ${C.line}` }}>
+              <td className="px-1 py-1.5 text-center" style={mono}>{r.year}</td>
+              <td className="px-1 py-1.5 text-center" style={{ overflowWrap: "anywhere" }}>
+                <div className="leading-tight">{r.coach || "—"}</div>
+                {r.oldName && <div className="text-[11px] leading-tight" style={{ color: C.slate }}>as {r.oldName}</div>}
+              </td>
+              <td className="px-1 py-1.5 text-center text-xs" style={mono}>{r.record || "—"}</td>
+              <td className="px-1 py-1.5 text-center text-xs" style={mono}>{r.pts != null ? r.pts.toFixed(2) : "—"}</td>
+              <td className="px-1 py-1.5 text-center text-xs whitespace-nowrap" style={{ color: r.final && r.place === 1 ? C.gold : C.chalk, fontWeight: r.final && r.place === 1 ? 700 : 400 }}
+                  title={r.final ? `${ordinal(r.place)} of ${r.final.of}` : r.isNow ? "League standing so far" : undefined}>
+                {r.place ? ordinal(r.place) : "—"}
+                {r.final && r.place === 1 && <span className="inline-block align-middle ml-1"><TrophyIcon award="League Champion" size={13} /></span>}
+                {!r.final && r.place && <span style={{ color: C.slate }}> now</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!data && <div className="text-xs mt-2 text-center" style={{ color: C.slate }}>Loading past seasons…</div>}
+      {data && Object.values(data.seasons).includes(null) && (
+        <div className="text-xs mt-2 text-center" style={{ color: C.ember }}>Some seasons didn't load. Close and reopen to try again.</div>
+      )}
+
+      <div className="text-xs uppercase tracking-wider mt-4 mb-1 text-center" style={{ color: C.slate }}>Honors</div>
+      {honors.map((h) => (
+        <div key={h.label + h.text} className="py-1.5 text-center" style={{ borderTop: `1px solid ${C.line}` }}>
+          <div className="text-xs leading-tight inline-flex items-center gap-1" style={{ color: C.gold, fontWeight: 600 }}>
+            {h.icon && <TrophyIcon award={h.icon} size={13} />}{h.label}{h.n > 1 ? ` × ${h.n}` : ""}
+          </div>
+          <div className="text-xs leading-snug">{h.text}</div>
+        </div>
+      ))}
+      {data && data.awards && !honors.length && <div className="text-xs text-center" style={{ color: C.slate }}>None yet.</div>}
+      {data && !data.awards && <div className="text-xs mt-1 text-center" style={{ color: C.ember }}>Weekly highs and division or conference titles didn't load. Close and reopen to try again.</div>}
+      <div className="text-[11px] mt-2 text-center" style={{ color: C.slate }}>
+        Weekly highs and division or conference titles go back to 2023; 2022 records and coaches are still being added.
+      </div>
+    </div>
+  );
+}
+
+function TeamProfileModal({ team, onClose, draftPicks, draftPicksLoading, sheetRosterLinks, loadHistory, currentRow, club300, trophies }) {
   if (!team) return null;
   // Three tiers, in order: (1) computed live from THIS season's leagueId +
   // rosterId — both already fetched live from Sleeper wherever this modal
@@ -4245,6 +4418,9 @@ function TeamProfileModal({ team, onClose, draftPicks, draftPicksLoading, sheetR
   // action: the real apply flow already exists (Standings' Open Teams
   // list, `applyToTeam`) and this button isn't wired to it yet on purpose.
   const isAvailable = team.coach === "—";
+  const historyId = LEAGUE_HISTORY[CURRENT_SEASON][team.tierKey]
+    ? (!team.idUnconfirmed && team.rosterId) || rosterIdForTeam(team.tierKey, team.team)
+    : null;
 
   return (
     <div
@@ -4254,7 +4430,7 @@ function TeamProfileModal({ team, onClose, draftPicks, draftPicksLoading, sheetR
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-sm p-5"
+        className="w-full max-w-md rounded-sm p-4 sm:p-5"
         style={{ background: C.panel, border: `1px solid ${C.line}`, maxHeight: "85vh", overflowY: "auto" }}
       >
         <div className="flex items-start justify-between mb-4">
@@ -4334,8 +4510,14 @@ function TeamProfileModal({ team, onClose, draftPicks, draftPicksLoading, sheetR
           <div className="text-xs mb-4" style={{ color: C.slate }}>* acquired via trade</div>
         )}
 
-        <div className="pt-3 text-xs" style={{ borderTop: `1px solid ${C.line}`, color: C.slate }}>
-          Team history — coming soon.
+        <div className="pt-3" style={{ borderTop: `1px solid ${C.line}` }}>
+          <div className="text-xs uppercase tracking-wider mb-1 text-center" style={{ color: C.slate }}>Team History</div>
+          {historyId ? (
+            <TeamHistory key={`${team.tierKey}:${historyId}`} tierKey={team.tierKey} rosterId={Number(historyId)}
+              current={currentRow(team.tierKey, historyId)} load={loadHistory} club300={club300} trophies={trophies} />
+          ) : (
+            <div className="text-xs text-center" style={{ color: C.slate }}>No history on file for this team.</div>
+          )}
         </div>
       </div>
     </div>
@@ -17111,6 +17293,44 @@ export default function App() {
     return picks;
   };
 
+  // One team's past seasons and award bonuses, read when its popup opens (#79).
+  // Per visit: one saved week-17 lock per past season, two Sleeper calls per
+  // league-season, and only this team's own xPointsLive docs. 2022 isn't read:
+  // it has no lock, and its Sleeper totals run past week 17 (#62).
+  const historySeasonCacheRef = useRef({}); // leagueId -> promise of rows
+  const loadTeamHistory = async (tKey, rosterId) => {
+    const cache = historySeasonCacheRef.current;
+    const seasons = {};
+    const years = Object.keys(LEAGUE_HISTORY).map(Number).filter((y) => y >= 2023 && y < CURRENT_SEASON);
+    const [awards] = await Promise.all([
+      getXPointsForRoster(tKey, rosterId).catch((e) => {
+        console.error(`Team history: awards failed for ${tKey} ${rosterId}`, e);
+        return null;
+      }),
+      ...years.map(async (year) => {
+        const id = LEAGUE_HISTORY[year][tKey];
+        if (!cache[id]) {
+          cache[id] = Promise.all([j(`${SLEEPER}/league/${id}/users`), j(`${SLEEPER}/league/${id}/rosters`), loadSeasonLock(year)])
+            .then(([users, rosters, lock]) => {
+              const stored = lock && lock.tiers && lock.tiers[tKey];
+              if (!stored) throw new Error("no week-17 lock"); // never show 18-week totals
+              return applySeasonLock(buildStandings(users, rosters, id, tKey, false), stored);
+            });
+          cache[id].catch(() => delete cache[id]);
+        }
+        try {
+          seasons[year] = (await cache[id]).find((r) => r.rosterId === rosterId) || null;
+        } catch (e) {
+          console.error(`Team history: ${tKey} ${year} failed`, e);
+          seasons[year] = null;
+        }
+      }),
+    ]);
+    return { seasons, awards };
+  };
+  const currentTeamRow = (tKey, rosterId) =>
+    (mode === "live" && (standingsCache[leagueMap[tKey]] || []).find((r) => r.rosterId === Number(rosterId))) || null;
+
   const openTeamProfile = (row, tKey) => {
     const t = TIERS.find((x) => x.key === tKey);
     const leagueId = leagueMap[tKey];
@@ -17120,6 +17340,10 @@ export default function App() {
       tierName: t ? t.name : tKey,
       maxPts: row.maxPts,
       rosterId: row.rosterId,
+      // 2022's roster ids haven't been checked against later seasons, so a team
+      // opened from a 2022 page finds its history by name instead (#79).
+      idUnconfirmed:
+        (view === "standings" && Number(standingsSeason) === 2022) || (view === "weeklyawards" && Number(weeklyAwardsSeason) === 2022),
       leagueId,
       // row.coach covers Standings ("—" for an open team, a real name
       // otherwise) and the Open Teams list (always "—"). The Coaches tab's
@@ -21022,6 +21246,10 @@ export default function App() {
         draftPicks={selectedTeam ? ownedPicksFor(selectedTeam.leagueId, selectedTeam.rosterId) : null}
         draftPicksLoading={selectedTeam ? Boolean(draftDataLoading[selectedTeam.leagueId]) : false}
         sheetRosterLinks={sheetRosterLinks}
+        loadHistory={loadTeamHistory}
+        currentRow={currentTeamRow}
+        club300={club300All}
+        trophies={coachTrophiesHistorical}
       />
     </div>
   );
