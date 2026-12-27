@@ -29,6 +29,8 @@ import {
   addClub300Entry,
   watchClub300Live,
   watchClub300Historical,
+  replaceClub300Historical,
+  club300HistoricalKey,
   addClub4000Entry,
   watchClub4000Live,
   watchClub4000Historical,
@@ -1251,6 +1253,179 @@ function sortRowsBy(rows, sort, get) {
 // confirmed. If she says it's wrong, remove this line and re-click the
 // 4000 Club migration button — it's self-healing, so it'll clean up
 // automatically.
+// Every 300-point game of 2022-2025, weeks 1-17, from Sleeper's scores
+// (Troy's exports, 2026-12-27, #81): [year, league, team, coach, week, points].
+// Used only by the Engine Room button that corrects club300Historical; the 300
+// Club page still reads Firestore.
+const CLUB_300_CORRECTED = [
+  [2025, "FLHS", "Coral Springs Colts", "Broncos8804", 2, 320.65],
+  [2025, "SWAC", "Jackson State Tigers", "DirtyByrd30", 2, 309.6],
+  [2025, "SWAC", "PVAMU Panthers", "MambasDisciples", 2, 309.4],
+  [2025, "XFL", "Orlando Rage", "Newkbomb", 2, 302.25],
+  [2025, "TEN", "UCLA Bruins", "TheColburnator01", 3, 304.4],
+  [2025, "ACC", "Virginia Tech Hokies", "TylerWT003", 3, 302.6],
+  [2025, "XII", "South Dakota State Jackrabbits", "DrunkFootball", 4, 347.2],
+  [2025, "SWAC", "Jackson State Tigers", "DirtyByrd30", 4, 342.1],
+  [2025, "ACC", "Florida State Seminoles", "Dylan3380", 4, 323.05],
+  [2025, "FLHS", "Boca Raton Wolverines", "koala530", 4, 322.85],
+  [2025, "ACC", "Virginia Tech Hokies", "TylerWT003", 4, 308.35],
+  [2025, "IVY", "Brown Bears", "Wynnguy", 4, 306.8],
+  [2025, "FLHS", "Western Wildcats", "StokesCity", 5, 319.45],
+  [2025, "SWAC", "Jackson State Tigers", "DirtyByrd30", 5, 311.95],
+  [2025, "SWAC", "Jackson State Tigers", "DirtyByrd30", 6, 302.95],
+  [2025, "FLHS", "Miami Beach Hi Tides", "PwnRangr", 6, 302.3],
+  [2025, "SWAC", "Jackson State Tigers", "DirtyByrd30", 7, 352],
+  [2025, "SOCO", "West Carolina Catamounts", "PwnRangr", 7, 339.1],
+  [2025, "USFL", "Los Angeles Express", "RedPhoenix437", 7, 338.05],
+  [2025, "SUN", "South Alabama Jaguars", "crb2121", 7, 324.2],
+  [2025, "FLHS", "Western Wildcats", "StokesCity", 7, 310.8],
+  [2025, "ACC", "Virginia Tech Hokies", "TylerWT003", 7, 302.6],
+  [2025, "IVY", "Penn Quakers", "babba10101", 8, 305.6],
+  [2025, "ACC", "Clemson Tigers", "AZiv49", 8, 301.95],
+  [2025, "ACC", "Duke Blue Devils", "TomJohnMike", 9, 300.35],
+  [2025, "GLIAC", "WI Parkside Rangers", "cspeese22", 10, 310],
+  [2025, "SUN", "James Madison Dukes", "teej1007", 10, 308.4],
+  [2025, "SEC", "South Carolina Gamecocks", "samwow123", 11, 309.65],
+  [2025, "FLHS", "Coral Springs Colts", "Broncos8804", 12, 332.8],
+  [2025, "XFL", "DC Defenders", "z1856z", 12, 321.5],
+  [2025, "SEC", "Kentucky Wildcats", "PwnRangr", 12, 311.9],
+  [2025, "USFL", "New Jersey Generals", "zero00", 12, 311.6],
+  [2025, "SOCO", "Mercer Bears", "fantasyTren", 12, 308.8],
+  [2025, "SWAC", "Mississippi Valley Delta Devils", "z1856z", 12, 303.9],
+  [2025, "SEC", "Georgia Bulldogs", "BBlew52", 13, 314.7],
+  [2025, "USFL", "San Antonio Gunslingers", "mattbanks3x", 15, 328.65],
+  [2025, "SUN", "Georgia State Panthers", "JuugKing", 15, 327.4],
+  [2025, "ACC", "Duke Blue Devils", "TomJohnMike", 15, 325.2],
+  [2025, "TEN", "Purdue Boilermakers", "srcav", 15, 318],
+  [2025, "SWAC", "Jackson State Tigers", "DirtyByrd30", 15, 309.3],
+  [2025, "IVY", "Brown Bears", "Wynnguy", 15, 305.95],
+  [2025, "XII", "Oklahoma State Cowboys", "Firephool", 15, 301.9],
+  [2025, "GLIAC", "JCU Blue Streaks", "Jorgeortiz11", 15, 300.95],
+  [2025, "ACC", "Virginia Tech Hokies", "TylerWT003", 16, 338.3],
+  [2025, "SEC", "Texas A&M Aggies", "Folta21", 16, 304.85],
+  [2024, "SEC", "Florida Gators", "mchostetler1", 2, 385.85],
+  [2024, "SUN", "Georgia State Panthers", "JuugKing", 2, 317.95],
+  [2024, "SWAC", "Jackson State Tigers", "DirtyByrd30", 2, 312.65],
+  [2024, "FLHS", "Coral Springs Colts", "Broncos8804", 2, 305.8],
+  [2024, "SOCO", "The Citadel Bulldogs", "SpacebarRacecar", 3, 305.25],
+  [2024, "USFL", "Detroit Drive", "finnbar3", 3, 300.55],
+  [2024, "XFL", "Seattle Dragons", "MrCoolBuns", 5, 323.7],
+  [2024, "SOCO", "Austin Peay Governors", "Jaquise", 5, 319.85],
+  [2024, "XII", "Northern Colorado Bears", "Goobravich", 5, 312.95],
+  [2024, "XII", "TCU Horned Frogs", "spicyftbaltakes", 6, 307.85],
+  [2024, "GLIAC", "Ferris State Bulldogs", "KShooter15", 8, 305.65],
+  [2024, "SWAC", "Bethune-Cookman Wildcats", "Sb428", 9, 361.6],
+  [2024, "SUN", "Little Rock Trojans", "Roedshow502", 9, 326.6],
+  [2024, "IVY", "MIT Engineers", "ChrisEvans", 9, 310.7],
+  [2024, "SEC", "Oklahoma Sooners", "RifeLife520", 9, 304.8],
+  [2024, "SEC", "Missouri Tigers", "alexfinnis", 9, 304.8],
+  [2024, "SOCO", "The Citadel Bulldogs", "SpacebarRacecar", 9, 304],
+  [2024, "ACC", "Florida State Seminoles", "Dylan3380", 10, 321.8],
+  [2024, "XFL", "Atlanta Legends", "GarrettBFF", 10, 317.35],
+  [2024, "GLIAC", "Capital Comets", "TuaLegitTuaQuit99", 11, 311.95],
+  [2024, "SOCO", "Austin Peay Governors", "Jaquise", 11, 303.9],
+  [2024, "SWAC", "Morgan State Bears", "OlaveGarden18", 12, 344.35],
+  [2024, "TEN", "UCLA Bruins", "CrazyKirt", 12, 340.05],
+  [2024, "FLHS", "Palmetto Panthers", "JJBInc", 12, 310.35],
+  [2024, "TEN", "Washington Huskies", "Jay21177", 12, 308.85],
+  [2024, "SUN", "App State Mountaineers", "RifeLife520", 13, 336.4],
+  [2024, "TEN", "UCLA Bruins", "CrazyKirt", 13, 329.85],
+  [2024, "GLIAC", "Davenport Panthers", "Harold2576", 13, 314.65],
+  [2024, "SEC", "Alabama Crimson Tide", "Fin3", 13, 309.25],
+  [2024, "SUN", "Little Rock Trojans", "Roedshow502", 13, 300.2],
+  [2024, "ACC", "Louisville Cardinals", "PwnRangr", 14, 328],
+  [2024, "GLIAC", "Northwood Timberwolves", "TimeforTua", 15, 316.2],
+  [2024, "FLHS", "Western Wildcats", "StokesCity", 15, 312.5],
+  [2024, "SWAC", "PVAMU Panthers", "MambasDisciples", 15, 308.6],
+  [2024, "XII", "Arizona Wildcats", "Coopdaddy510", 15, 304.15],
+  [2024, "USFL", "Memphis Showboats", "Noga2003", 16, 325.4],
+  [2024, "SOCO", "Belmont Bruins", "acubes21", 16, 313.3],
+  [2024, "SOCO", "Chattanooga Mocs", "ahdi", 17, 330.95],
+  [2024, "SUN", "Arkansas State Red Wolves", "runhaags", 17, 313.5],
+  [2024, "IVY", "Georgetown Hoyas", "Dilly314", 17, 313.25],
+  [2024, "TEN", "UCLA Bruins", "CrazyKirt", 17, 309.3],
+  [2024, "GLIAC", "Muskingum Fighting Muskies", "RFlores29", 17, 302],
+  [2024, "GLIAC", "Lake Superior Lakers", "JJBInc", 17, 301.7],
+  [2024, "XII", "Houston Cougars", "hockeydoug", 17, 300.25],
+  [2023, "USFL", "Pittsburgh Maulers", "FoggyBuckets", 1, 342.8],
+  [2023, "SEC", "Auburn Tigers", "beardmantv", 1, 303.25],
+  [2023, "FLHS", "Palmetto Panthers", "NunYaBizNezz", 1, 300.15],
+  [2023, "SWAC", "Alabama State Hornets", "WillStephensSr", 2, 306.35],
+  [2023, "GLIAC", "WI Parkside Rangers", "vvJuice", 3, 333.25],
+  [2023, "USFL", "San Antonio Gunslingers", "mattbanks3x", 3, 326.75],
+  [2023, "NFL", "Baltimore Ravens", "Landshark18", 3, 316.65],
+  [2023, "XFL", "Los Angeles Xtreme", "ChicagoOnTop", 4, 362.05],
+  [2023, "SOCO", "The Citadel Bulldogs", "cre8t1v3", 4, 328.15],
+  [2023, "FLHS", "Cypress Bay Lightning", "ColBow", 4, 326.95],
+  [2023, "SWAC", "Bethune-Cookman Wildcats", "Sb428", 4, 322.8],
+  [2023, "ACC", "Clemson Tigers", "AZiv49", 5, 313.8],
+  [2023, "ACC", "Boston College Eagles", "db091391", 5, 309.9],
+  [2023, "IVY", "Bucknell Bison", "TheColburnator01", 5, 305.95],
+  [2023, "SUN", "Georgia State Panthers", "JuugKing", 5, 300.9],
+  [2023, "XII", "Iowa State Cyclones", "wdh76", 6, 302.55],
+  [2023, "XFL", "Seattle Dragons", "MrCoolBuns", 7, 312.2],
+  [2023, "ACC", "Notre Dame Fighting Irish", "cschaller20", 7, 301.8],
+  [2023, "SEC", "Oklahoma Sooners", "RifeLife520", 8, 344.35],
+  [2023, "IVY", "Brown Bears", "Wynnguy", 8, 336.25],
+  [2023, "GLIAC", "Baldwin Yellow Jackets", "Edixon2", 8, 328.9],
+  [2023, "SWAC", "Alabama State Hornets", "WillStephensSr", 8, 321.45],
+  [2023, "GLIAC", "Wayne State Warriors", "TheWOAT100", 8, 319.7],
+  [2023, "SWAC", "PVAMU Panthers", "MambasDisciples", 8, 317.25],
+  [2023, "IVY", "Bucknell Bison", "TheColburnator01", 8, 303],
+  [2023, "GLIAC", "Lake Superior Lakers", "NunYaBizNezz", 9, 317],
+  [2023, "FLHS", "Cypress Bay Lightning", "ColBow", 9, 306.95],
+  [2023, "SEC", "South Carolina Gamecocks", "samwow123", 10, 308.25],
+  [2023, "TEN", "UCLA Bruins", "CrazyKirt", 10, 307.75],
+  [2023, "ACC", "Syracuse Orange", "Brandonaut", 10, 304.5],
+  [2023, "XFL", "Seattle Dragons", "MrCoolBuns", 10, 300.75],
+  [2023, "SEC", "Kentucky Wildcats", "PwnRangr", 11, 308.85],
+  [2023, "IVY", "Bucknell Bison", "TheColburnator01", 11, 308.35],
+  [2023, "SWAC", "PVAMU Panthers", "MambasDisciples", 11, 304.65],
+  [2023, "SWAC", "PVAMU Panthers", "MambasDisciples", 12, 323],
+  [2023, "SWAC", "PVAMU Panthers", "MambasDisciples", 14, 304.55],
+  [2023, "SWAC", "Pine Bluff Golden Lions", "treetwig", 15, 306.65],
+  [2023, "SWAC", "Grambling State Tigers", "glang727", 16, 301.6],
+  [2023, "SOCO", "Jacksonville State Gamecocks", "bradlevo", 16, 301.4],
+  [2023, "GLIAC", "Ohio Northern Polar Bears", "cspeese22", 16, 300.45],
+  [2023, "SWAC", "PVAMU Panthers", "MambasDisciples", 17, 325.1],
+  [2023, "FLHS", "Miami Beach Hi Tides", "PwnRangr", 17, 312.2],
+  [2022, "SEC", "Auburn Tigers", "beardmantv", 2, 342.45],
+  [2022, "SWAC", "Southern U Jaguars", "evanthomas536", 2, 314.65],
+  [2022, "XFL", "St Louis Battlehawks", "VikezFann", 2, 312.3],
+  [2022, "ACC", "Syracuse Orange", "Brandonaut", 2, 307.15],
+  [2022, "GLIAC", "Muskingum Fighting Muskies", "Vastettler", 2, 300.35],
+  [2022, "ACC", "Louisville Cardinals", "zradams17", 3, 312.2],
+  [2022, "SWAC", "Alabama State Hornets", "FoggyBuckets", 3, 307.7],
+  [2022, "GLIAC", "Northwood Timberwolves", "itsNate04", 3, 302.7],
+  [2022, "SOCO", "Austin Peay Governors", "samwow123", 4, 361.05],
+  [2022, "SUN", "Old Dominion Monarchs", "dark-sarcasm9", 4, 321.95],
+  [2022, "SEC", "Miss State Bulldogs", "heavyd1017", 5, 306.35],
+  [2022, "XFL", "New York Guardians", "2neufbettix", 5, 305.6],
+  [2022, "PION", "St Francis Red Flash", "catinthehat2", 6, 306.4],
+  [2022, "SEC", "Auburn Tigers", "beardmantv", 6, 306.25],
+  [2022, "NFL", "Kansas City Chiefs", "ravenger", 6, 304.1],
+  [2022, "XII", "West Virginia Mountaineers", "DLeggett", 8, 317.5],
+  [2022, "SUN", "Carolina Chanticleers", "Harvey28", 8, 314.4],
+  [2022, "SEC", "Auburn Tigers", "beardmantv", 8, 304.65],
+  [2022, "SOCO", "The Citadel Bulldogs", "Jaquise", 9, 300.45],
+  [2022, "SEC", "Kentucky Wildcats", "amkm324", 11, 312.15],
+  [2022, "IVY", "Brown Bears", "Wynnguy", 12, 318.55],
+  [2022, "SEC", "Tennessee Volunteers", "Calvins22", 12, 312.4],
+  [2022, "SWAC", "Jackson State Tigers", "DirtyByrd30", 13, 308.35],
+  [2022, "ACC", "Georgia Tech Yellowjackets", "zeheros", 14, 326.6],
+  [2022, "XFL", "Tampa Bay Vipers", "Motty", 14, 320.85],
+  [2022, "XII", "Oklahoma State Cowboys", "Firephool", 14, 305.1],
+  [2022, "SUN", "Carolina Chanticleers", "Harvey28", 15, 386.1],
+  [2022, "SWAC", "Alabama State Hornets", "FoggyBuckets", 15, 316.85],
+  [2022, "PION", "Butler Bulldogs", "SVerfin", 15, 315.9],
+  [2022, "XII", "Baylor Bears", "ZiplocBaggins", 15, 307.6],
+  [2022, "IVY", "Penn Quakers", "babba10101", 15, 304.8],
+  [2022, "SOCO", "Austin Peay Governors", "samwow123", 15, 300.85],
+  [2022, "XFL", "Seattle Dragons", "loganhall17", 15, 300.3],
+  [2022, "PAC 12", "UCLA Bruins", "CrazyKirt", 16, 317.15],
+  [2022, "XII", "TCU Horned Frogs", "spicyftbaltakes", 16, 314.65],
+  [2022, "NFL", "Denver Broncos", "g8trb8", 16, 311.2],
+];
 const CONF_TO_TIER_KEY = { XII: "BIG XII", FHS: "FLHS", BIG10: "TEN", "PAC 12": "TEN", PAC: "TEN" };
 
 // NFL division numbers as configured in Sleeper -> real conference/division
@@ -1751,6 +1926,100 @@ function xPointsWinnerGroups(tKey, rosterIds, divisionByRoster) {
 // way the streak sweep is — the weekly Alliance high/low and the season
 // Alliance most/least points all need every tier's data for that year
 // present at once, same structural constraint League Strength has.
+//
+// ── Who is in the title run (2026-12-27, #83) ──
+// The field and byes for one season, from regular-season records. Same seeding
+// as computeBracket: half the league by record is only right for the flat
+// 16-team leagues. `ranked` is every roster id, best record first. Returns null
+// if a league that seeds by division has no divisions.
+const titleRunField = (tKey, ranked, divisionByRoster) => {
+  const format = PLAYOFF_FORMAT[tKey];
+  if (format === "top8-cascade") return { field: ranked.slice(0, 8), byes: [] };
+  const byDiv = {};
+  ranked.forEach((id) => {
+    const d = divisionByRoster[id];
+    if (d) (byDiv[d] = byDiv[d] || []).push(id);
+  });
+  const divs = Object.keys(byDiv);
+  if (divs.length < 2) return null;
+  if (format === "conference-top4") return { field: divs.flatMap((d) => byDiv[d].slice(0, 4)), byes: [] };
+  // Division winners first, then the best of the rest.
+  const seed = (ids, wildcards) => {
+    const winners = ids.filter((id) => byDiv[divisionByRoster[id]] && byDiv[divisionByRoster[id]][0] === id);
+    return [...winners, ...ids.filter((id) => divisionByRoster[id] && !winners.includes(id)).slice(0, wildcards)];
+  };
+  if (format === "conference-division") {
+    const conf = (name) => ranked.filter((id) => divisionByRoster[id] && nflConferenceFor(Number(divisionByRoster[id])) === name);
+    return { field: [...seed(conf("NFC"), 4), ...seed(conf("AFC"), 4)], byes: [] };
+  }
+  if (format === "division-only") return { field: seed(ranked, 4), byes: [] };
+  if (format === "division-playin") {
+    const seeds = seed(ranked, 6);
+    return { field: seeds, byes: seeds.slice(0, 6) }; // seeds 7-10 play in week 14
+  }
+  return null;
+};
+
+// Every title-run win of one league-season as [{ rosterId, week }]. A finished
+// season comes from its confirmed final order (playoffRecordIn), which a later
+// stat correction can't change. A season still going walks the games played:
+// both teams must still be alive, and a team on a bye can't win or lose, even
+// though Sleeper gives it an opponent that week.
+const titleRunWins = (tKey, year, { weeks, divisionByRoster }) => {
+  const start = playoffStartWeekFor(tKey);
+  const order = (FINAL_ORDER_ROSTER_IDS[year] || {})[tKey];
+  if (order) {
+    const records = order.map((id, i) => ({ id, rec: playoffRecordIn(tKey, year, { place: i + 1, of: order.length }) }));
+    if (records.every((x) => x.rec)) {
+      const bye = order.length === 20;
+      return records.flatMap(({ id, rec }) => {
+        const main = rec.w - (rec.playIn ? 1 : 0);
+        const wks = [...(rec.playIn ? [start] : []), ...Array.from({ length: main }, (_, k) => start + (bye ? 1 : 0) + k)];
+        return wks.map((week) => ({ rosterId: Number(id), week }));
+      });
+    }
+  }
+  const w = {}, pf = {};
+  for (let wk = 1; wk < start; wk++) {
+    ((weeks || {})[wk] || []).forEach((pair) => {
+      const a = pair && pair.a, b = pair && pair.b;
+      if (!a || !b || a.rosterId == null || b.rosterId == null) return;
+      const ap = a.points || 0, bp = b.points || 0;
+      pf[a.rosterId] = (pf[a.rosterId] || 0) + ap;
+      pf[b.rosterId] = (pf[b.rosterId] || 0) + bp;
+      if (ap > bp) w[a.rosterId] = (w[a.rosterId] || 0) + 1;
+      if (bp > ap) w[b.rosterId] = (w[b.rosterId] || 0) + 1;
+    });
+  }
+  if (!((weeks || {})[start - 1] || []).length) return []; // regular season not over
+  const ranked = Object.keys(pf).map(Number).sort((a, b) => (w[b] || 0) - (w[a] || 0) || pf[b] - pf[a]);
+  const setup = titleRunField(tKey, ranked, divisionByRoster || {});
+  if (!setup) return [];
+  let alive = new Set(setup.field);
+  const wins = [];
+  for (let wk = start; wk <= X_SEASON_WEEKS; wk++) {
+    const next = new Set(alive);
+    ((weeks || {})[wk] || []).forEach((pair) => {
+      const a = pair && pair.a, b = pair && pair.b;
+      if (!a || !b || !alive.has(Number(a.rosterId)) || !alive.has(Number(b.rosterId))) return;
+      if (wk === start && (setup.byes.includes(Number(a.rosterId)) || setup.byes.includes(Number(b.rosterId)))) return;
+      // Tie-break chain, confirmed by Troy 2026-08-28: points, bench points,
+      // regular-season wins, then regular-season rank, which can't tie.
+      const by = [
+        (a.points || 0) - (b.points || 0),
+        (a.benchPoints || 0) - (b.benchPoints || 0),
+        (w[a.rosterId] || 0) - (w[b.rosterId] || 0),
+        ranked.indexOf(Number(b.rosterId)) - ranked.indexOf(Number(a.rosterId)),
+      ].find((d) => d !== 0);
+      const [won, lost] = by > 0 ? [a, b] : [b, a];
+      next.delete(Number(lost.rosterId));
+      wins.push({ rosterId: Number(won.rosterId), week: wk });
+    });
+    alive = next;
+  }
+  return wins;
+};
+
 function computeAllianceXPoints(tiers, year) {
   const out = {};
   const tierKeys = Object.keys(tiers);
@@ -1937,73 +2206,9 @@ function computeAllianceXPoints(tiers, year) {
   // only winners get a bonus." So a placement game inside the championship
   // half (3rd/5th/7th) pays nothing — once you lose, you're done earning.
   //
-  // The championship field is the top HALF by regular-season standing (8 of
-  // 16, 10 of 20, 16 of 32). Each playoff week, only a game with BOTH teams
-  // still alive is a title-run game; anyone alive who isn't in one is on a
-  // bye (USFL/XFL seeds 1-6 in week 14) and carries forward untouched. That
-  // falls out of the data rather than being hardcoded per format, so it
-  // handles all three bracket shapes without a table of round counts.
+  // Who those games belong to: titleRunWins above (#83).
   tierKeys.forEach((tKey) => {
-    const cutoff = playoffStartWeekFor(tKey) - 1;
-    const rw = {}, rp = {};
-    for (let wk = 1; wk <= cutoff; wk++) {
-      const s = scores[tKey][wk] || {}, r = results[tKey][wk] || {};
-      Object.entries(s).forEach(([rid, v]) => { rp[rid] = (rp[rid] || 0) + v; });
-      Object.entries(r).forEach(([rid, res]) => { if (res === "W") rw[rid] = (rw[rid] || 0) + 1; });
-    }
-    const ranked = Object.keys(rp).sort(
-      (a, b) => (rw[b] || 0) - (rw[a] || 0) || (rp[b] || 0) - (rp[a] || 0)
-    );
-    if (!ranked.length) return;
-    // Seed = position in that regular-season ranking, 1 = top seed. Used as
-    // the final playoff tie-break below; it can never itself tie, so the
-    // chain always resolves to a winner.
-    const seedOf = {};
-    ranked.forEach((rid, i) => { seedOf[rid] = i + 1; });
-    let alive = new Set(ranked.slice(0, Math.floor(ranked.length / 2)));
-    for (let wk = playoffStartWeekFor(tKey); wk <= X_SEASON_WEEKS; wk++) {
-      const pairs = (tiers[tKey].weeks || {})[wk] || [];
-      const next = new Set(alive);
-      pairs.forEach((pair) => {
-        const a = pair && pair.a, b = pair && pair.b;
-        if (!a || !b || a.rosterId == null || b.rosterId == null) return;
-        const ai = String(a.rosterId), bi = String(b.rosterId);
-        if (!alive.has(ai) || !alive.has(bi)) return; // not a title-run game
-        const ap = a.points || 0, bp = b.points || 0;
-        next.delete(ai);
-        next.delete(bi);
-        // Playoff tie-break chain, confirmed by Troy 2026-08-28 across two
-        // messages: points, then BENCH POINTS, then REGULAR-SEASON RECORD,
-        // then SEED. Scoped to the playoff walk only — the ordinary W/L/T
-        // used for streaks and season records still treats a tie as a tie,
-        // which is long-established behaviour. benchPoints already rides on
-        // every pair side (buildPairsWithBench adds it, and the Weekly Awards
-        // bench cards read the same field), so none of this needs extra data.
-        //
-        // Seed is last and is a unique index, so unlike the earlier
-        // bench-only version this ALWAYS produces a winner — there's no
-        // longer a dead-heat case where neither team advances and the
-        // bracket quietly loses a finalist.
-        let winner = null;
-        if (ap !== bp) winner = ap > bp ? ai : bi;
-        if (!winner) {
-          const ab = a.benchPoints || 0, bb = b.benchPoints || 0;
-          if (ab !== bb) winner = ab > bb ? ai : bi;
-        }
-        if (!winner) {
-          const aw = rw[ai] || 0, bw = rw[bi] || 0;
-          if (aw !== bw) winner = aw > bw ? ai : bi;
-        }
-        if (!winner) {
-          const as = seedOf[ai], bs = seedOf[bi];
-          if (as != null && bs != null && as !== bs) winner = as < bs ? ai : bi;
-        }
-        if (!winner) return;
-        next.add(winner);
-        push(tKey, winner, "playoffWin", `Playoff win, week ${wk}`, wk);
-      });
-      alive = next;
-    }
+    titleRunWins(tKey, year, tiers[tKey]).forEach(({ rosterId, week }) => push(tKey, rosterId, "playoffWin", `Playoff win, week ${week}`, week));
   });
 
   // ── +50 undefeated ──
@@ -4278,9 +4483,9 @@ const finalPlaceIn = (tierKey, rosterId, year) => {
 // with empty tails dropped. Titles use the regular season (through week 13 for
 // NFL, USFL, XFL and that year's 20-team FLHS, week 14 for the rest) and the
 // divisions Sleeper had then, so the Sun Belt has four division winners.
-// Alliance highs for weeks 1, 6, 7, 9, 10 and 17 are left out: the folded
-// Pioneer league also played in 2022 and may have topped them.
-// Coach is null where neither Sleeper nor Troy's records name one.
+// Week 6's Alliance high isn't here: it went to St Francis (306.40) of the
+// Pioneer league, which played only in 2022 and has folded (#81).
+// Coach is null where neither Sleeper nor Troy names one (Texas Southern).
 const HISTORY_2022 = {
   NFL: {
     1: ["PwnRangr",4,13,1848.45],
@@ -4312,7 +4517,7 @@ const HISTORY_2022 = {
     27: ["SnowyAlps",12,5,3250.7,[1,5,7]],
     28: ["tagem",3,14,2110.05],
     29: ["Rhoads",12,5,3095.45,[8],[],["divisionWinner"]],
-    30: [null,10,7,2969.25],
+    30: ["BobbyPetrino",10,7,2969.25],
     31: ["Tobistresenteam",13,4,3320.65,[4,11,15],[],["divisionWinner","conf16Winner"]],
     32: ["DrewM1603",12,5,2888.85,[],[],["divisionWinner"]],
   },
@@ -4356,7 +4561,7 @@ const HISTORY_2022 = {
     15: ["loganhall17",11,6,3732.85,[4,13,15,16,17],[],["divisionWinner"],[[15,300.3]]],
     16: ["DoryB88",10,7,3405.85,[8]],
     17: ["PwnRangr",9,8,3201.3],
-    18: [null,3,14,2396.6],
+    18: ["ellocoraider",3,14,2396.6],
     19: ["LynseyFootball",6,11,2802.5],
     20: ["davidsstone",4,13,2394.4],
   },
@@ -4367,7 +4572,7 @@ const HISTORY_2022 = {
     4: ["Calvins22",12,5,3705.05,[12,14,17],[],[],[[12,312.4]]],
     5: ["beardmantv",15,2,4360.6,[2,6,7,8,13],[2],["conf16Winner"],[[2,342.45],[6,306.25],[8,304.65]]],
     6: ["FatPat1251",7,10,3130.25],
-    7: ["AZiv49",15,2,4083.15,[1,3,4]],
+    7: ["AZiv49",15,2,4083.15,[1,3,4],[1]],
     8: ["PwnRangr",7,10,3263.65,[16]],
     9: ["Docked12",4,13,3304.65,[9]],
     10: ["mchostetler1",7,10,3208.8],
@@ -4427,7 +4632,7 @@ const HISTORY_2022 = {
     10: ["castiag",8,9,3264.05],
     11: ["PwnRangr",12,5,3457.1,[10]],
     12: ["srcav",11,6,3877.15,[6,8,11,13,14]],
-    13: ["Newkbomb",14,3,4070.8,[2,5,7,9],[],["conf16Winner"]],
+    13: ["Newkbomb",14,3,4070.8,[2,5,7,9],[7],["conf16Winner"]],
     14: ["Warboys86",8,9,3348.5,[12]],
     15: ["notmctunafish",4,13,3067.2],
     16: ["Illustrious_Fox_1",9,8,3315.05],
@@ -4451,7 +4656,7 @@ const HISTORY_2022 = {
     16: ["DominatorR",9,8,3840.5,[3,6]],
   },
   SOCO: {
-    1: ["bradlevo",13,4,3950,[1,5,10,12],[],["conf8Winner"]],
+    1: ["bradlevo",13,4,3950,[1,5,10,12],[10],["conf8Winner"]],
     2: ["Veramic",7,10,3316.1,[7]],
     3: ["fantasyTren",4,13,3100.1],
     4: ["samwow123",12,5,4241.4,[3,4,15],[4],["conf8Winner"],[[4,361.05],[15,300.85]]],
@@ -4465,8 +4670,8 @@ const HISTORY_2022 = {
     12: ["KuntryGramma",11,6,3491.25],
     13: ["Shawnm1",6,11,2927.15],
     14: ["acubes21",8,9,3687.8,[6,8]],
-    15: ["Dylan3380",12,5,3893.85,[17]],
-    16: ["Jaquise",4,13,3544.15,[9],[],[],[[9,300.45]]],
+    15: ["Dylan3380",12,5,3893.85,[17],[17]],
+    16: ["Jaquise",4,13,3544.15,[9],[9],[],[[9,300.45]]],
   },
   IVY: {
     1: ["Daniel7696",5,12,3006.05],
@@ -4533,7 +4738,7 @@ const HISTORY_2022 = {
     8: ["MBulls",16,1,3865.35,[13,16,17],[],["divisionWinner"]],
     9: ["svelter",7,10,3169],
     10: ["davidsstone",7,10,3332.8,[2,8]],
-    11: [null,7,10,2905.4],
+    11: ["Wobblz",7,10,2905.4],
     12: ["earl92689",7,10,3038.4],
     13: ["PwnRangr",11,6,3542.95,[4,12]],
     14: ["EBurkhart",11,6,3480.55,[6,11]],
@@ -4554,6 +4759,30 @@ const season2022 = (tierKey, rosterId) => {
     awards: [...made("leagueWeeklyHigh", highs), ...made("allianceWeeklyHigh", alliance), ...titles.map((kind) => ({ year: 2022, kind, week: 0 }))],
     games: games.map(([week, p]) => ({ year: 2022, week, pts: p, coach })),
   };
+};
+// ── Playoff record (Troy, 2026-12-27, #82) ──
+// Title-run games only, the same rule his playoff-win X Points use: the title
+// bracket counts as an elimination, and placement games after a loss don't. The
+// top half of the final order is the playoff field (everyone plays out their own
+// half), so place gives the record; checked against Sleeper's 2022 games.
+// 20-team leagues open with two play-in games: each winner's extra win is here.
+// ADD EACH SEASON with the final order, or those leagues show no playoff record.
+const PLAY_IN_WINNERS = {
+  2025: { USFL: ["Philadelphia", "Memphis"], XFL: ["Memphis", "Birmingham"] },
+  2024: { USFL: ["Birmingham", "Los Angeles"], XFL: ["Seattle", "Tampa Bay"] },
+  2023: { USFL: ["Orlando", "Detroit"], XFL: ["Dallas", "Orlando"] },
+  2022: { USFL: ["Los Angeles", "Jacksonville"], XFL: ["New Jersey", "Dallas"], FLHS: ["Deerfield", "West Boca"] },
+};
+// null = no final order (or play-in winners) for that season yet.
+const playoffRecordIn = (tierKey, year, final) => {
+  if (!final) return null;
+  const { place, of } = final;
+  const playIns = (PLAY_IN_WINNERS[year] || {})[tierKey];
+  if (of === 20 && !playIns) return null;
+  if (place > of / 2) return { made: false, w: 0, l: 0 };
+  const byPlace = of === 32 ? [4, 3, 2, 2, 1, 1, 1, 1] : [3, 2, 1, 1];
+  const extra = of === 20 && playIns.includes(HISTORICAL_FINAL_ORDER[year][tierKey][place - 1]) ? 1 : 0;
+  return { made: true, w: (byPlace[place - 1] || 0) + extra, l: place === 1 ? 0 : 1, playIn: extra === 1 };
 };
 // "2025 (wks 3, 7) · 2024 (wk 11)"
 const weeksByYear = (entries) => {
@@ -4599,26 +4828,28 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
       winPct: played ? row.w / (row.w + row.l + (row.t || 0)) : null,
       pts: played ? row.pts : null,
       place: final ? final.place : isNow && row ? row.place : null,
+      playoff: playoffRecordIn(tierKey, year, final),
     };
   });
-  const rows = sortRowsBy(seasons, sort, (r, k) => r[k]);
+  // Playoffs sorts by wins, then missed seasons, then unknown.
+  const rows = sortRowsBy(seasons, sort, (r, k) => (k === "playoff" ? (r.playoff ? (r.playoff.made ? r.playoff.w + 1 - r.playoff.l / 2 : 0) : null) : r[k]));
+  const trips = seasons.filter((r) => r.playoff && r.playoff.made);
+  const poW = trips.reduce((n, r) => n + r.playoff.w, 0), poL = trips.reduce((n, r) => n + r.playoff.l, 0);
 
   const awards = ((data && data.awards) || []).concat(first ? first.awards : []);
   const got = (kind) => awards.filter((a) => a.kind === kind);
   const yearsOf = (list) => [...new Set(list.map((a) => a.year))].sort((a, b) => b - a).join(", ");
   const conf = got("conf8Winner").concat(got("conf16Winner"));
-  // 2022 comes from Sleeper's scores: about half the 300 Club list's 2022 rows
-  // don't match them, and some 2022 games are listed under a later year. Those
-  // (same team and week, within 6 points of a 2022 game) are skipped here so
-  // they don't show twice (#80). Drop this once the list is corrected.
-  const misfiled = (g) => Boolean(first) && first.games.some((x) => x.week === g.week && Math.abs(x.pts - g.pts) <= 6);
+  // 2022 comes from HISTORY_2022, which holds the same games as the corrected
+  // 300 Club list (#80, #81).
   const games300 = club300.filter((g) =>
-    g.year !== 2022 && !misfiled(g) && (CONF_TO_TIER_KEY[g.conf] || g.conf) === tierKey && normTeamKey(g.team) === normTeamKey(teamNameIn(tierKey, rosterId, g.year)))
+    g.year !== 2022 && (CONF_TO_TIER_KEY[g.conf] || g.conf) === tierKey && normTeamKey(g.team) === normTeamKey(teamNameIn(tierKey, rosterId, g.year)))
     .concat(first ? first.games : []).sort((a, b) => b.pts - a.pts);
   const titles = seasons.filter((r) => r.final && r.final.place === 1);
   // Leagues with neither divisions nor conferences crown one regular-season winner.
   const flatLeague = conf.length > 0 && tierKey !== "NFL" && !TWO_CONF_NAMES[tierKey];
   const honors = [
+    trips.length && { label: "Playoff record", text: `${poW}–${poL} in ${trips.length} ${trips.length === 1 ? "trip" : "trips"}` },
     titles.length && { icon: "League Champion", label: "League champion", text: titles.map((r) => r.year).join(", ") },
     ...yearly.map((a) => ({ icon: a.type.label, label: a.type.label, text: `${a.year}, ${a.coach}` })),
     conf.length && { label: flatLeague ? "Regular-season title" : "Conference title", text: yearsOf(conf) },
@@ -4632,13 +4863,15 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
   const head = { sort, setSort };
   return (
     <div>
-      <table className="w-full text-sm" style={{ borderCollapse: "collapse" }}>
+      <style>{"@media (max-width:480px){.team-history th{padding:6px 2px;font-size:10px}.team-history td{padding-left:2px;padding-right:2px}}"}</style>
+      <table className="team-history w-full text-sm" style={{ borderCollapse: "collapse" }}>
         <thead className="text-xs uppercase">
           <tr>
             <SortTH label="Year" sortKey="year" {...head} />
             <SortTH label="Coach" sortKey="coach" defaultDir="asc" {...head} />
             <SortTH label="W–L" sortKey="winPct" {...head} />
             <SortTH label="Points" sortKey="pts" {...head} />
+            <SortTH label="Playoffs" sortKey="playoff" title="Title-run games only; placement games don't count" {...head} />
             <SortTH label="Finish" sortKey="place" defaultDir="asc" {...head} />
           </tr>
         </thead>
@@ -4652,6 +4885,9 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
               </td>
               <td className="px-1 py-1.5 text-center text-xs" style={mono}>{r.record || "—"}</td>
               <td className="px-1 py-1.5 text-center text-xs" style={mono}>{r.pts != null ? r.pts.toFixed(2) : "—"}</td>
+              <td className="px-1 py-1.5 text-center text-xs" style={r.playoff && r.playoff.made ? mono : { color: C.slate }}>
+                {!r.playoff ? "—" : r.playoff.made ? `${r.playoff.w}–${r.playoff.l}` : "missed"}
+              </td>
               <td className="px-1 py-1.5 text-center text-xs whitespace-nowrap" style={{ color: r.final && r.place === 1 ? C.gold : C.chalk, fontWeight: r.final && r.place === 1 ? 700 : 400 }}
                   title={r.final ? `${ordinal(r.place)} of ${r.final.of}` : r.isNow ? "League standing so far" : undefined}>
                 {r.place ? ordinal(r.place) : "—"}
@@ -4678,11 +4914,6 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
       ))}
       {data && data.awards && !honors.length && <div className="text-xs text-center" style={{ color: C.slate }}>None yet.</div>}
       {data && !data.awards && <div className="text-xs mt-1 text-center" style={{ color: C.ember }}>Weekly highs and division or conference titles didn't load. Close and reopen to try again.</div>}
-      {first && first.awards.some((a) => a.kind === "leagueWeeklyHigh" && [1, 6, 7, 9, 10, 17].includes(a.week)) && (
-        <div className="text-[11px] mt-2 text-center" style={{ color: C.slate }}>
-          Alliance highs for 2022 weeks 1, 6, 7, 9, 10 and 17 are still being checked.
-        </div>
-      )}
     </div>
   );
 }
@@ -15491,6 +15722,131 @@ export default function App() {
   // that fails, before anything depending on it. Safe to run again.
   const [fix17Running, setFix17Running] = useState(false);
   const [fix17Status, setFix17Status] = useState("");
+  // ── Playoff-win X Points correction (2026-12-27, #83) ──
+  // "Show changes" only reads. "Save" rewrites the playoff wins, leaving every
+  // other award as stored, then re-locks 2023-2025 Season CP. Safe to rerun.
+  const [fixPo, setFixPo] = useState({ running: false, status: "", plan: null });
+  const [fixPoSort, setFixPoSort] = useState({ key: "year", dir: "desc" });
+  const showPlayoffFix = async () => {
+    setFixPo({ running: true, status: "Comparing…", plan: null });
+    try {
+      const plan = { rows: [], tiers: [] };
+      for (const year of [CURRENT_SEASON, 2025, 2024, 2023]) {
+        for (const [tKey, leagueId] of Object.entries(LEAGUE_HISTORY[year])) {
+          setFixPo((f) => ({ ...f, status: `Comparing ${tKey} ${year}…` }));
+          const stored = xPointsLive.filter((e) => e.year === year && e.conf === tKey);
+          if (!stored.length) throw new Error(`no X Points stored for ${tKey} ${year}`);
+          const input = { weeks: {}, divisionByRoster: {} };
+          const people = {};
+          if (year === CURRENT_SEASON) {
+            const rows = standingsCache[leagueId] || [];
+            if (!rows.length) throw new Error(`${tKey} standings haven't loaded`);
+            rows.forEach((r) => {
+              input.divisionByRoster[r.rosterId] = r.division;
+              const cp = computeCurrentCPFor(coachDirectory.find((c) => c.tierKey === tKey && c.rosterId === r.rosterId));
+              people[r.rosterId] = { coach: r.coach, team: r.team, ratio: cp.ptsMaxRatio > 0 ? cp.ptsMaxRatio : 1 };
+            });
+            // Only as far as the stored awards go, so both sides cover the same weeks.
+            const through = Math.max(...stored.filter((e) => e.kind === "leagueWeeklyHigh").map((e) => e.week));
+            if (through >= playoffStartWeekFor(tKey)) {
+              for (let wk = 1; wk <= through; wk++) {
+                const res = await getWeeklyResultCached(tKey, leagueId, year, wk);
+                if (!res || !res.pairs || !res.pairs.length) throw new Error(`couldn't read ${tKey} week ${wk}`);
+                input.weeks[wk] = res.pairs;
+              }
+            }
+          } else {
+            const locks = seasonCPFinal.filter((e) => e.tierKey === tKey && e.year === year);
+            if (!locks.length) throw new Error(`no Season CP saved for ${tKey} ${year}`);
+            locks.forEach((e) => (people[e.rosterId] = { coach: e.coach, team: e.team, ratio: e.ptsMaxRatio }));
+          }
+          const wins = titleRunWins(tKey, year, input);
+          // Each round has a fixed number of title-run games. Anything else means
+          // the games played don't follow the bracket: stop rather than pay it.
+          const size = Object.keys(people).length;
+          const rounds = size === 32 ? [8, 4, 2, 1] : size === 20 ? [2, 4, 2, 1] : [4, 2, 1];
+          const last = year === CURRENT_SEASON ? Math.max(0, ...Object.keys(input.weeks).map(Number)) : X_SEASON_WEEKS;
+          rounds.forEach((n, i) => {
+            const wk = playoffStartWeekFor(tKey) + i;
+            const got = wins.filter((x) => x.week === wk).length;
+            if (wk <= last && got !== n) throw new Error(`${tKey} ${year} week ${wk} has ${got} title-run games, not ${n}`);
+          });
+          const was = {}, now = {};
+          const old = stored.filter((e) => e.kind === "playoffWin");
+          old.forEach((e) => (was[e.rosterId] = (was[e.rosterId] || 0) + 1));
+          wins.forEach((x) => (now[x.rosterId] = (now[x.rosterId] || 0) + 1));
+          const sig = (list) => list.map((x) => `${x.rosterId}:${x.week}`).sort().join();
+          if (sig(old) === sig(wins)) continue;
+          plan.tiers.push({ tKey, year, entries: [
+            ...stored.filter((e) => e.kind !== "playoffWin"),
+            ...wins.map(({ rosterId, week }) => ({
+              coach: (people[rosterId] || {}).coach || "—", team: (people[rosterId] || {}).team || "—", conf: tKey, rosterId, year, week,
+              kind: "playoffWin", label: `Playoff win, week ${week}`, bonus: X_POINTS_RULES.playoffWin,
+            })),
+          ] });
+          [...new Set([...Object.keys(was), ...Object.keys(now)])].forEach((id) => {
+            const a = was[id] || 0, b = now[id] || 0;
+            if (a === b) return;
+            const p = people[id] || { coach: "—", team: "—", ratio: 1 };
+            plan.rows.push({ key: `${year}${tKey}${id}`, year, tKey, coach: p.coach, team: p.team, was: a, now: b, change: (b - a) * X_POINTS_RULES.playoffWin * p.ratio });
+          });
+        }
+      }
+      setFixPo({ running: false, plan, status: plan.tiers.length ? "" : "Nothing to change: the saved playoff wins are already right." });
+    } catch (e) {
+      console.error("Playoff-win check failed", e);
+      setFixPo({ running: false, plan: null, status: `Couldn't compare: ${e.message}. Nothing was changed.` });
+    }
+  };
+  const savePlayoffFix = async () => {
+    const { plan } = fixPo;
+    setFixPo((f) => ({ ...f, running: true, status: "Saving…" }));
+    try {
+      const fresh = { xPoints: {} };
+      for (const { tKey, year, entries } of plan.tiers) {
+        setFixPo((f) => ({ ...f, status: `Saving ${tKey} ${year}…` }));
+        const local = await replaceXPointsForTierYear(tKey, year, entries.map((e) => [xPointsKey(tKey, year, e.rosterId, e.kind, e.nth || e.week), e]));
+        if (local) setXPointsLive(local);
+        (fresh.xPoints[year] = fresh.xPoints[year] || {})[tKey] = entries;
+      }
+      const { written, failed } = await lockSeasonCP(fresh, (label) => setFixPo((f) => ({ ...f, status: label })));
+      setFixPo({ running: false, plan: null, status: failed.length ? `Playoff wins saved, but Season CP failed for ${failed.slice(0, 5).join(", ")}. Click "Lock" below to retry.` : `Done. ${plan.tiers.length} league-seasons corrected, ${written} Season CP records saved again.` });
+    } catch (e) {
+      console.error("Playoff-win save failed", e);
+      setFixPo({ running: false, plan: null, status: `Stopped: ${e.message}. Show the changes again to finish.` });
+    }
+  };
+  // ── 300 Club list correction (2026-12-27, #81) ──
+  // Replaces the whole historical list with CLUB_300_CORRECTED. Safe to rerun.
+  const [fix300Running, setFix300Running] = useState(false);
+  const [fix300Status, setFix300Status] = useState("");
+  const fix300Entries = useMemo(() => {
+    const used = new Set();
+    return CLUB_300_CORRECTED.map(([year, conf, team, coach, week, pts]) => {
+      let key = club300HistoricalKey(CONF_TO_TIER_KEY[conf] || conf, week, year, pts);
+      if (used.has(key)) key += `_${normTeamKey(team)}`; // exact tie in one league-week
+      used.add(key);
+      return [key, { coach, team, conf, pts, week, year }];
+    });
+  }, []);
+  const fix300Left = useMemo(() => {
+    const sig = (e) => [e.year, CONF_TO_TIER_KEY[e.conf] || e.conf, e.team, e.coach, e.week, Number(e.pts).toFixed(2)].join("|");
+    const have = new Set(club300Historical.map(sig)), want = new Set(fix300Entries.map(([, e]) => sig(e)));
+    return { add: [...want].filter((x) => !have.has(x)).length, drop: [...have].filter((x) => !want.has(x)).length };
+  }, [club300Historical, fix300Entries]);
+  const runFix300 = async () => {
+    setFix300Running(true);
+    setFix300Status("");
+    try {
+      const local = await replaceClub300Historical(fix300Entries);
+      if (local) setClub300Historical(local);
+      setFix300Status(`Done: ${fix300Entries.length} games saved.`);
+    } catch (e) {
+      console.error("300 Club correction failed", e);
+      setFix300Status("Didn't finish. Click again to complete it.");
+    }
+    setFix300Running(false);
+  };
   const run17WeekFix = async () => {
     setFix17Running(true);
     try {
@@ -18073,7 +18429,9 @@ export default function App() {
     const deduped = [];
     merged.forEach((r) => {
       const tierKey = CONF_TO_TIER_KEY[r.conf] || r.conf;
-      const key = `${tierKey}|${r.week}|${r.year}|${r.pts.toFixed(2)}`;
+      // With the team, or an exact tie loses a game: Oklahoma and Missouri both
+      // scored 304.80 in 2024 week 9 (#81).
+      const key = `${tierKey}|${normTeamKey(r.team)}|${r.week}|${r.year}|${r.pts.toFixed(2)}`;
       if (seen.has(key)) return;
       seen.add(key);
       deduped.push(r);
@@ -21031,6 +21389,82 @@ export default function App() {
                   </button>
                   {fix17Status && (
                     <div style={{ marginTop: 8, fontSize: 11, color: C.slate, fontFamily: "'IBM Plex Mono', monospace" }}>{fix17Status}</div>
+                  )}
+                </div>
+                <div style={{ margin: "16px 0", padding: 12, border: `1px dashed ${C.line}`, borderRadius: 6 }}>
+                  <div style={{ fontSize: 12, color: C.slate, marginBottom: 8 }}>
+                    Correct the X Points for playoff wins, 2023 through {CURRENT_SEASON}. Showing the changes saves nothing.
+                  </div>
+                  <button
+                    onClick={showPlayoffFix}
+                    disabled={fixPo.running || !(xPointsLoaded && streakBonusesLoaded && manualPenaltiesLoaded && seasonCPFinal.length)}
+                    style={{ padding: "8px 14px", borderRadius: 4, border: `1px solid ${C.gold}`, background: "transparent", color: C.gold, fontWeight: 600 }}
+                  >
+                    {fixPo.running ? "Working…" : "Show changes"}
+                  </button>
+                  {fixPo.status && (
+                    <div style={{ marginTop: 8, fontSize: 11, color: C.slate, fontFamily: "'IBM Plex Mono', monospace" }}>{fixPo.status}</div>
+                  )}
+                  {fixPo.plan && fixPo.plan.tiers.length > 0 && (
+                    <>
+                      <div className="text-sm my-3">
+                        {fixPo.plan.rows.length} coach-seasons change across {fixPo.plan.tiers.length} league-seasons.
+                      </div>
+                      <div style={{ overflow: "auto", maxHeight: 420 }}>
+                        <table className="text-sm" style={{ margin: "0 auto", borderCollapse: "collapse" }}>
+                          <thead className="text-xs uppercase">
+                            <tr>
+                              {[["Year", "year"], ["League", "tKey"], ["Coach", "coach"], ["Team", "team"], ["Wins saved", "was"], ["Real wins", "now"], ["Season CP", "change"]].map(([label, k]) => (
+                                <SortTH key={k} label={label} sortKey={k} sort={fixPoSort} setSort={setFixPoSort} defaultDir={/tKey|coach|team/.test(k) ? "asc" : "desc"} />
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {sortRowsBy(sortRowsBy(fixPo.plan.rows, { key: "tKey", dir: "asc" }, (r) => tierRank(r.tKey)), fixPoSort, (r, k) => (k === "tKey" ? tierRank(r.tKey) : r[k])).map((r) => (
+                              <tr key={r.key} style={{ borderTop: `1px solid ${C.line}` }}>
+                                {[r.year, r.tKey, r.coach, r.team, r.was, r.now].map((v, i) => <td key={i} className="px-2 py-1 text-center">{v}</td>)}
+                                <td className="px-2 py-1 text-center" style={{ color: r.change > 0 ? C.turf : C.ember, fontWeight: 600 }}>{r.change > 0 ? "+" : ""}{r.change.toFixed(2)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <button
+                        onClick={savePlayoffFix}
+                        disabled={fixPo.running}
+                        className="mt-3"
+                        style={{ padding: "8px 14px", borderRadius: 4, border: `1px solid ${C.gold}`, background: C.gold, color: C.ink, fontWeight: 600 }}
+                      >
+                        Save these changes
+                      </button>
+                    </>
+                  )}
+                </div>
+                <div style={{ margin: "16px 0", padding: 12, border: `1px dashed ${C.line}`, borderRadius: 6 }}>
+                  <div style={{ fontSize: 12, color: C.slate, marginBottom: 8 }}>
+                    Correct the 300 Club list for 2022 through 2025 to Sleeper's scores: {fix300Entries.length} games.{" "}
+                    {!club300Historical.length
+                      ? "Loading the current list…"
+                      : fix300Left.add + fix300Left.drop === 0
+                      ? "The saved list is already correct."
+                      : `The saved list has ${club300Historical.length}: ${fix300Left.drop} rows will be corrected or removed, ending with ${fix300Entries.length}.`}
+                  </div>
+                  <button
+                    onClick={runFix300}
+                    disabled={fix300Running || !club300Historical.length || fix300Left.add + fix300Left.drop === 0}
+                    style={{
+                      padding: "8px 14px",
+                      borderRadius: 4,
+                      border: `1px solid ${C.gold}`,
+                      background: fix300Running || fix300Left.add + fix300Left.drop === 0 ? "transparent" : C.gold,
+                      color: fix300Running || fix300Left.add + fix300Left.drop === 0 ? C.slate : C.ink,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {fix300Running ? "Running…" : "Correct the 300 Club list"}
+                  </button>
+                  {fix300Status && (
+                    <div style={{ marginTop: 8, fontSize: 11, color: C.slate, fontFamily: "'IBM Plex Mono', monospace" }}>{fix300Status}</div>
                   )}
                 </div>
                 <div style={{ margin: "16px 0", padding: 12, border: `1px dashed ${C.line}`, borderRadius: 6 }}>
