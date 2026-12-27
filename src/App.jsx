@@ -4485,7 +4485,7 @@ const finalPlaceIn = (tierKey, rosterId, year) => {
 // divisions Sleeper had then, so the Sun Belt has four division winners.
 // Week 6's Alliance high isn't here: it went to St Francis (306.40) of the
 // Pioneer league, which played only in 2022 and has folded (#81).
-// Coach is null where neither Sleeper nor Troy names one (Texas Southern).
+// Coaches Sleeper has no owner for are from Troy's records.
 const HISTORY_2022 = {
   NFL: {
     1: ["PwnRangr",4,13,1848.45],
@@ -4706,7 +4706,7 @@ const HISTORY_2022 = {
     12: ["kainlock",10,7,3471.05],
     13: ["MambasDisciples",8,9,3299.5,[10]],
     14: ["Thrylla",9,8,3756.7,[4]],
-    15: [null,0,17,2523.55],
+    15: ["UrbanMeyer",0,17,2523.55],
     16: ["DirtyByrd30",10,7,4002.9,[9,13],[13],["conf8Winner"],[[13,308.35]]],
   },
   GLIAC: {
