@@ -4272,6 +4272,289 @@ const finalPlaceIn = (tierKey, rosterId, year) => {
   }
   return i < 0 ? null : { place: i + 1, of: order.length };
 };
+// 2022, worked out once from Sleeper's weekly scores, weeks 1-17 (Troy's
+// export, 2026-12-27, #80). By today's roster id:
+// [coach, W, L, points, weekly league highs, weekly Alliance highs, titles, 300-point games [week, points]]
+// with empty tails dropped. Titles use the regular season (through week 13 for
+// NFL, USFL, XFL and that year's 20-team FLHS, week 14 for the rest) and the
+// divisions Sleeper had then, so the Sun Belt has four division winners.
+// Alliance highs for weeks 1, 6, 7, 9, 10 and 17 are left out: the folded
+// Pioneer league also played in 2022 and may have topped them.
+// Coach is null where neither Sleeper nor Troy's records name one.
+const HISTORY_2022 = {
+  NFL: {
+    1: ["PwnRangr",4,13,1848.45],
+    2: ["huibuh",6,11,2632.4],
+    3: ["Josssock",6,11,2370.3],
+    4: ["DrewDoesThis",9,8,2538.45],
+    5: ["putinsbalenciagas",7,10,2592.05,[9]],
+    6: ["ericstokes21",8,9,2617.85],
+    7: ["OlaveGarden18",10,7,2966.65,[10],[],["divisionWinner"]],
+    8: ["booshay",5,12,2377.25],
+    9: ["ChazRutke",9,8,2562.55],
+    10: ["Atrocities",6,11,2394.1],
+    11: ["Oschmini",7,10,2436.3],
+    12: ["Landshark18",7,10,2576.15],
+    13: ["deevel",9,8,2532.75,[],[],["divisionWinner"]],
+    14: ["WaylenWaddle",7,10,2409.05],
+    15: ["ArizonaCards97",8,9,2498.65],
+    16: ["JWilmot",11,6,3017.45,[17]],
+    17: ["ThaSleepy1",10,7,3005.8,[],[],["divisionWinner"]],
+    18: ["WeReallyOutHere",12,5,2903.5,[14],[],["divisionWinner"]],
+    19: ["Lightning77",7,10,2224.45],
+    20: ["BJF35",7,10,2709.6],
+    21: ["Wilson91",6,11,2802.85,[2]],
+    22: ["seroja77",8,9,2518.55],
+    23: ["g8trb8",11,6,3216.85,[13,16],[],[],[[16,311.2]]],
+    24: ["Ssutton1",9,8,2500.05],
+    25: ["ravenger",6,11,2660.85,[6],[],[],[[6,304.1]]],
+    26: ["rugrug317",15,2,3407.05,[3,12],[],["divisionWinner","conf16Winner"]],
+    27: ["SnowyAlps",12,5,3250.7,[1,5,7]],
+    28: ["tagem",3,14,2110.05],
+    29: ["Rhoads",12,5,3095.45,[8],[],["divisionWinner"]],
+    30: [null,10,7,2969.25],
+    31: ["Tobistresenteam",13,4,3320.65,[4,11,15],[],["divisionWinner","conf16Winner"]],
+    32: ["DrewM1603",12,5,2888.85,[],[],["divisionWinner"]],
+  },
+  USFL: {
+    1: ["GermyBeast",11,6,3528.6,[6,12,14],[],["divisionWinner"]],
+    2: ["emerald247",7,10,2617.55],
+    3: ["RedPhoenix437",12,5,3539.15,[8]],
+    4: ["pauly102",10,7,3262.45],
+    5: ["Mrhawke19",10,7,3679.45,[11,17]],
+    6: ["haydenshaw85",3,14,3051.65],
+    7: ["SBB238",10,7,3442.9,[5]],
+    8: ["Bolty1028",8,9,3431.9,[1,3],[],["divisionWinner"]],
+    9: ["Monty0813",5,12,2852],
+    10: ["michaelp42983",8,9,3156.25],
+    11: ["TrizzyTr3",9,8,3271.3,[],[],["divisionWinner"]],
+    12: ["arveatz21",8,9,2916.5],
+    13: ["ToximusPrime",9,8,3558.25,[4,7]],
+    14: ["Zach2326",7,10,3157.4],
+    15: ["Noga2003",8,9,3249.45,[10,16]],
+    16: ["Curlyz28",12,5,3589.05,[2,13],[],["divisionWinner"]],
+    17: ["javendano585",10,7,3132.45],
+    18: ["PwnRangr",3,14,2730.7],
+    19: ["Blakebortlessss",10,7,3124.25],
+    20: ["mattbanks3x",10,7,3606.05,[9,15]],
+  },
+  XFL: {
+    1: ["eastonliaw",10,7,3427.85],
+    2: ["Danman1776",10,7,3500.5,[7]],
+    3: ["2neufbettix",7,10,3599.25,[5],[],[],[[5,305.6]]],
+    4: ["LittenGiants",13,4,3851.3,[1,3,12],[],["divisionWinner"]],
+    5: ["Asqxct",5,12,2740.75],
+    6: ["Landlords",8,9,3277.05],
+    7: ["zchonka",9,8,3356.2],
+    8: ["ChicagoOnTop",9,8,3435.4,[6]],
+    9: ["Motty",13,4,3613.95,[11,14],[],["divisionWinner"],[[14,320.85]]],
+    10: ["Happyjoe230",7,10,3253.7],
+    11: ["JaroBearDown",5,12,3102.15],
+    12: ["zCal",10,7,3538],
+    13: ["BenchedBallers",8,9,3158.65,[9]],
+    14: ["VikezFann",13,4,3483.7,[2,10],[],["divisionWinner"],[[2,312.3]]],
+    15: ["loganhall17",11,6,3732.85,[4,13,15,16,17],[],["divisionWinner"],[[15,300.3]]],
+    16: ["DoryB88",10,7,3405.85,[8]],
+    17: ["PwnRangr",9,8,3201.3],
+    18: [null,3,14,2396.6],
+    19: ["LynseyFootball",6,11,2802.5],
+    20: ["davidsstone",4,13,2394.4],
+  },
+  SEC: {
+    1: ["FozzyT",5,12,3165.75],
+    2: ["heavyd1017",7,10,3361.95,[5],[5],[],[[5,306.35]]],
+    3: ["GarrettBFF",10,7,3443.65],
+    4: ["Calvins22",12,5,3705.05,[12,14,17],[],[],[[12,312.4]]],
+    5: ["beardmantv",15,2,4360.6,[2,6,7,8,13],[2],["conf16Winner"],[[2,342.45],[6,306.25],[8,304.65]]],
+    6: ["FatPat1251",7,10,3130.25],
+    7: ["AZiv49",15,2,4083.15,[1,3,4]],
+    8: ["PwnRangr",7,10,3263.65,[16]],
+    9: ["Docked12",4,13,3304.65,[9]],
+    10: ["mchostetler1",7,10,3208.8],
+    11: ["amkm324",10,7,3810.55,[11],[11],[],[[11,312.15]]],
+    12: ["hjschulz",7,10,3138.9],
+    13: ["ruggermad",8,9,3035.25,[10]],
+    14: ["NoahSims",11,6,3594,[15]],
+    15: ["tev44ers",5,12,3010.3],
+    16: ["BBlew52",6,11,3333.85],
+  },
+  "BIG XII": {
+    1: ["Firephool",11,6,3727.6,[4,12,14],[],[],[[14,305.1]]],
+    2: ["BroncoZzz",5,12,3086.35],
+    3: ["FatSirk77",7,10,3498.35,[2]],
+    4: ["ZiplocBaggins",10,7,3618,[9,15],[],[],[[15,307.6]]],
+    5: ["mightykidsmeal",10,7,3559.55,[3]],
+    6: ["aaronklx",5,12,3151.1],
+    7: ["Fin3",10,7,3628.65,[5]],
+    8: ["Abrahamcer",8,9,3589.9],
+    9: ["spicyftbaltakes",14,3,3708.8,[7,13,16],[],["conf16Winner"],[[16,314.65]]],
+    10: ["QueensKings",8,9,3337.6,[6]],
+    11: ["Goobravich",8,9,3386.1,[1]],
+    12: ["PwnRangr",8,9,3548.4,[11,17]],
+    13: ["davidsstone",9,8,3199.85],
+    14: ["DLeggett",6,11,3184.75,[8,10],[8],[],[[8,317.5]]],
+    15: ["Esot3ric",12,5,3549.95],
+    16: ["DrunkFootball",5,12,3256.75],
+  },
+  ACC: {
+    1: ["Shubhay",10,7,3450.6],
+    2: ["SausageKing27",7,10,3225.2],
+    3: ["db091391",11,6,3768.25,[5]],
+    4: ["IxAmxAlien",7,10,3378.25],
+    5: ["zradams17",8,9,3619.35,[3,13],[3],[],[[3,312.2]]],
+    6: ["Wonks",12,5,3799.8,[11,12]],
+    7: ["zeheros",8,9,3663.5,[9,14,16],[14],[],[[14,326.6]]],
+    8: ["Coolio4life",9,8,3510.5,[15]],
+    9: ["JayMoneySniper",7,10,3578.9,[7]],
+    10: ["Tarneet",6,11,3488.3],
+    11: ["TheBadAlec",12,5,3667.75],
+    12: ["Bbclives",9,8,3450.9],
+    13: ["wearyiungs",6,11,3352.1,[1]],
+    14: ["olliedb83",11,6,3730.3,[4,6,8,17],[],["conf16Winner"]],
+    15: ["Brandonaut",7,10,3694.15,[2,10],[],[],[[2,307.15]]],
+    16: ["TomJohnMike",6,11,3224.4],
+  },
+  TEN: {
+    1: ["Jay21777",9,8,3760.55,[1,15,17]],
+    2: ["WhoDeyCity",7,10,3240.9],
+    3: ["ramo5872",5,12,2952.55],
+    4: ["CrazyKirt",11,6,3422.35,[16],[16],[],[[16,317.15]]],
+    5: ["BUCZ316420619",9,8,3447.85,[3]],
+    6: ["RhhNiner",4,13,2882.05],
+    7: ["fin131313",12,5,3490,[4]],
+    8: ["Lguerra21",6,11,2851.9],
+    9: ["RallyTheValley",7,10,3487.25],
+    10: ["castiag",8,9,3264.05],
+    11: ["PwnRangr",12,5,3457.1,[10]],
+    12: ["srcav",11,6,3877.15,[6,8,11,13,14]],
+    13: ["Newkbomb",14,3,4070.8,[2,5,7,9],[],["conf16Winner"]],
+    14: ["Warboys86",8,9,3348.5,[12]],
+    15: ["notmctunafish",4,13,3067.2],
+    16: ["Illustrious_Fox_1",9,8,3315.05],
+  },
+  SUN: {
+    1: ["Harvey28",16,1,4241.15,[8,11,13,15,16,17],[15],["divisionWinner"],[[8,314.4],[15,386.1]]],
+    2: ["gsk1993",13,4,4065.4,[5,9,10]],
+    3: ["Northwestbrosef",11,6,3530.15,[],[],["divisionWinner"]],
+    4: ["dark-sarcasm9",8,9,3577.85,[4],[],["divisionWinner"],[[4,321.95]]],
+    5: ["cryingpanda248",3,14,3017.8],
+    6: ["runhaags",10,7,3414.1,[],[],["divisionWinner"]],
+    7: ["JuugKing",7,10,3250.2,[2]],
+    8: ["Tezuki",9,8,3241.8,[12]],
+    9: ["Jweadon",9,8,3282.2],
+    10: ["jason58703",10,7,3037.6,[1]],
+    11: ["KaiRyu11",7,10,3224.75],
+    12: ["davidsstone",4,13,3193.3],
+    13: ["boonedoggaf",5,12,3063.25],
+    14: ["beaverius",6,11,3197.2],
+    15: ["adam5590",9,8,3726.95,[7,14]],
+    16: ["DominatorR",9,8,3840.5,[3,6]],
+  },
+  SOCO: {
+    1: ["bradlevo",13,4,3950,[1,5,10,12],[],["conf8Winner"]],
+    2: ["Veramic",7,10,3316.1,[7]],
+    3: ["fantasyTren",4,13,3100.1],
+    4: ["samwow123",12,5,4241.4,[3,4,15],[4],["conf8Winner"],[[4,361.05],[15,300.85]]],
+    5: ["mletcher",7,10,3502.15,[11]],
+    6: ["finnbar3",7,10,3218.7],
+    7: ["Diego777",11,6,3783.45,[14,16]],
+    8: ["MountainGoatz",8,9,3388.2],
+    9: ["PwnRangr",9,8,3197.8],
+    10: ["Bredmon08",7,10,2892.25,[2]],
+    11: ["SwaghettiYolognese",10,7,3546.35,[13]],
+    12: ["KuntryGramma",11,6,3491.25],
+    13: ["Shawnm1",6,11,2927.15],
+    14: ["acubes21",8,9,3687.8,[6,8]],
+    15: ["Dylan3380",12,5,3893.85,[17]],
+    16: ["Jaquise",4,13,3544.15,[9],[],[],[[9,300.45]]],
+  },
+  IVY: {
+    1: ["Daniel7696",5,12,3006.05],
+    2: ["OleyOley",10,7,3793.15,[9,10,17]],
+    3: ["Spano15",9,8,3531.15,[13]],
+    4: ["gavdjedi",5,12,3331.7,[8]],
+    5: ["Booyamclovin",9,8,3508.7],
+    6: ["JVL007",7,10,3355.35],
+    7: ["JacobGroman",9,8,3723.65,[16]],
+    8: ["babba10101",10,7,3738.65,[7,15],[],[],[[15,304.8]]],
+    9: ["DarthTravieso",7,10,3113.75],
+    10: ["ChrisEvans",8,9,3550.45,[2]],
+    11: ["AbePetrovsky",11,6,3746.95,[],[],["conf8Winner"]],
+    12: ["Wynnguy",12,5,4087.1,[4,5,11,12],[12],["conf8Winner"],[[12,318.55]]],
+    13: ["TheIndianMan",8,9,3576.6],
+    14: ["tallandflat",7,10,3772.35,[14]],
+    15: ["garcia925",10,7,3659.7,[1,3]],
+    16: ["TheColburnator01",9,8,3493.65,[6]],
+  },
+  SWAC: {
+    1: ["BradyBoomer12",10,7,3594.35],
+    2: ["evanthomas536",10,7,3683.2,[1,2,11],[],[],[[2,314.65]]],
+    3: ["FoggyBuckets",14,3,3944.65,[3,5,8,15],[],["conf8Winner"],[[3,307.7],[15,316.85]]],
+    4: ["Coras",11,6,3490.5],
+    5: ["glang727",6,11,3265.35,[7]],
+    6: ["skyfox",11,6,3830.9,[12,16]],
+    7: ["Dominik370",10,7,3753.3,[6]],
+    8: ["firebreathers",6,11,3183.15],
+    9: ["cschaller20",7,10,3302.05],
+    10: ["Sb428",5,12,3319.25,[14,17]],
+    11: ["PwnRangr",9,8,3551.3],
+    12: ["kainlock",10,7,3471.05],
+    13: ["MambasDisciples",8,9,3299.5,[10]],
+    14: ["Thrylla",9,8,3756.7,[4]],
+    15: [null,0,17,2523.55],
+    16: ["DirtyByrd30",10,7,4002.9,[9,13],[13],["conf8Winner"],[[13,308.35]]],
+  },
+  GLIAC: {
+    1: ["SKOLLLLLL",4,13,3157.7],
+    2: ["alexfinnis",13,4,3786.75,[10,11],[],["conf8Winner"]],
+    3: ["garmstrong2002",12,5,3863,[8,17]],
+    4: ["Edixon2",8,9,3529.3,[1]],
+    5: ["itsNate04",12,5,3901.6,[3,4,5,12],[],["conf8Winner"],[[3,302.7]]],
+    6: ["josiahdeboer",10,7,3604.8,[6]],
+    7: ["TuaLegitTuaQuit99",5,12,3210],
+    8: ["yungwindexer",10,7,3621.35,[7]],
+    9: ["ohmgkenny",7,10,3542.65],
+    10: ["haybaugh",6,11,3098.55],
+    11: ["Vastettler",7,10,3654.7,[2,13],[],[],[[2,300.35]]],
+    12: ["kamosjr",8,9,3448.55],
+    13: ["TheWOAT100",11,6,3837.7,[9]],
+    14: ["MrCoolBuns",8,9,3455.9],
+    15: ["cre8t1v3",9,8,3447.55,[14,15]],
+    16: ["Fecato",6,11,3501.65,[16]],
+  },
+  FLHS: {
+    1: ["EinsteinBoys",10,7,3242.95,[5]],
+    2: ["KlownTown",10,7,3165.45],
+    3: ["noahsdeli",11,6,3622,[1,3,7,9,14],[],["divisionWinner"]],
+    4: ["Robot22",8,9,3171.95],
+    5: ["Ghostface36",5,12,2890],
+    6: ["Keates26",6,11,2959.05],
+    7: ["hockeydoug",9,8,3407.7,[10],[],["divisionWinner"]],
+    8: ["MBulls",16,1,3865.35,[13,16,17],[],["divisionWinner"]],
+    9: ["svelter",7,10,3169],
+    10: ["davidsstone",7,10,3332.8,[2,8]],
+    11: [null,7,10,2905.4],
+    12: ["earl92689",7,10,3038.4],
+    13: ["PwnRangr",11,6,3542.95,[4,12]],
+    14: ["EBurkhart",11,6,3480.55,[6,11]],
+    15: ["HacobP",7,10,2918.5],
+    16: ["JonathanChacon",5,12,2609.45],
+  },
+};
+// FLHS had 20 teams in 2022 and three of today's had other roster ids then. Its
+// ids 3, 6, 12 and 17 were teams that have since folded. No other league moved.
+const FLHS_2022_IDS = { 18: 6, 19: 12, 20: 3, 3: null, 6: null, 12: null, 17: null };
+const season2022 = (tierKey, rosterId) => {
+  const e = (HISTORY_2022[tierKey] || {})[rosterId];
+  if (!e) return null;
+  const [coach, w, l, pts, highs = [], alliance = [], titles = [], games = []] = e;
+  const made = (kind, weeks) => weeks.map((week) => ({ year: 2022, kind, week }));
+  return {
+    row: { coach: coach || "—", w, l, t: 0, pts },
+    awards: [...made("leagueWeeklyHigh", highs), ...made("allianceWeeklyHigh", alliance), ...titles.map((kind) => ({ year: 2022, kind, week: 0 }))],
+    games: games.map(([week, p]) => ({ year: 2022, week, pts: p, coach })),
+  };
+};
 // "2025 (wks 3, 7) · 2024 (wk 11)"
 const weeksByYear = (entries) => {
   const by = {};
@@ -4293,6 +4576,7 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
   const league = TIER_TROPHY_LEAGUE[tierKey];
   const years = Object.keys(LEAGUE_HISTORY).map(Number).sort((a, b) => b - a);
   const nameNow = teamNameIn(tierKey, rosterId, CURRENT_SEASON);
+  const first = season2022(tierKey, rosterId);
 
   const yearly = [];
   years.forEach((year) => ALLIANCE_AWARD_TYPES.forEach((type) => {
@@ -4301,7 +4585,7 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
   }));
   const seasons = years.map((year) => {
     const isNow = year === Number(CURRENT_SEASON);
-    const row = isNow ? current : data && data.seasons[year];
+    const row = isNow ? current : year === 2022 ? first && first.row : data && data.seasons[year];
     const final = finalPlaceIn(tierKey, rosterId, year);
     const award = yearly.find((a) => a.year === year);
     const known = final && final.place === 1 ? findChampionCoach(trophies, league, year) : null;
@@ -4319,11 +4603,18 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
   });
   const rows = sortRowsBy(seasons, sort, (r, k) => r[k]);
 
-  const got = (kind) => ((data && data.awards) || []).filter((a) => a.kind === kind);
+  const awards = ((data && data.awards) || []).concat(first ? first.awards : []);
+  const got = (kind) => awards.filter((a) => a.kind === kind);
   const yearsOf = (list) => [...new Set(list.map((a) => a.year))].sort((a, b) => b - a).join(", ");
   const conf = got("conf8Winner").concat(got("conf16Winner"));
+  // 2022 comes from Sleeper's scores: about half the 300 Club list's 2022 rows
+  // don't match them, and some 2022 games are listed under a later year. Those
+  // (same team and week, within 6 points of a 2022 game) are skipped here so
+  // they don't show twice (#80). Drop this once the list is corrected.
+  const misfiled = (g) => Boolean(first) && first.games.some((x) => x.week === g.week && Math.abs(x.pts - g.pts) <= 6);
   const games300 = club300.filter((g) =>
-    (CONF_TO_TIER_KEY[g.conf] || g.conf) === tierKey && normTeamKey(g.team) === normTeamKey(teamNameIn(tierKey, rosterId, g.year)));
+    g.year !== 2022 && !misfiled(g) && (CONF_TO_TIER_KEY[g.conf] || g.conf) === tierKey && normTeamKey(g.team) === normTeamKey(teamNameIn(tierKey, rosterId, g.year)))
+    .concat(first ? first.games : []).sort((a, b) => b.pts - a.pts);
   const titles = seasons.filter((r) => r.final && r.final.place === 1);
   // Leagues with neither divisions nor conferences crown one regular-season winner.
   const flatLeague = conf.length > 0 && tierKey !== "NFL" && !TWO_CONF_NAMES[tierKey];
@@ -4334,7 +4625,7 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
     got("divisionWinner").length && { label: "Division title", text: yearsOf(got("divisionWinner")) },
     got("allianceWeeklyHigh").length && { label: "Weekly Alliance high", n: got("allianceWeeklyHigh").length, text: weeksByYear(got("allianceWeeklyHigh")) },
     got("leagueWeeklyHigh").length && { label: "Weekly league high", n: got("leagueWeeklyHigh").length, text: weeksByYear(got("leagueWeeklyHigh")) },
-    games300.length && { label: "300-point games", n: games300.length, text: games300.map((g) => `${g.pts.toFixed(2)}, ${g.year} wk ${g.week} (${g.coach})`).join(" · ") },
+    games300.length && { label: "300-point games", n: games300.length, text: games300.map((g) => `${g.pts.toFixed(2)}, ${g.year} wk ${g.week}${g.coach ? ` (${g.coach})` : ""}`).join(" · ") },
   ].filter(Boolean);
 
   const mono = { fontFamily: "'IBM Plex Mono', monospace", whiteSpace: "nowrap" };
@@ -4387,9 +4678,11 @@ function TeamHistory({ tierKey, rosterId, current, load, club300, trophies }) {
       ))}
       {data && data.awards && !honors.length && <div className="text-xs text-center" style={{ color: C.slate }}>None yet.</div>}
       {data && !data.awards && <div className="text-xs mt-1 text-center" style={{ color: C.ember }}>Weekly highs and division or conference titles didn't load. Close and reopen to try again.</div>}
-      <div className="text-[11px] mt-2 text-center" style={{ color: C.slate }}>
-        Weekly highs and division or conference titles go back to 2023; 2022 records and coaches are still being added.
-      </div>
+      {first && first.awards.some((a) => a.kind === "leagueWeeklyHigh" && [1, 6, 7, 9, 10, 17].includes(a.week)) && (
+        <div className="text-[11px] mt-2 text-center" style={{ color: C.slate }}>
+          Alliance highs for 2022 weeks 1, 6, 7, 9, 10 and 17 are still being checked.
+        </div>
+      )}
     </div>
   );
 }
@@ -4418,9 +4711,9 @@ function TeamProfileModal({ team, onClose, draftPicks, draftPicksLoading, sheetR
   // action: the real apply flow already exists (Standings' Open Teams
   // list, `applyToTeam`) and this button isn't wired to it yet on purpose.
   const isAvailable = team.coach === "—";
-  const historyId = LEAGUE_HISTORY[CURRENT_SEASON][team.tierKey]
-    ? (!team.idUnconfirmed && team.rosterId) || rosterIdForTeam(team.tierKey, team.team)
-    : null;
+  const historyId = !LEAGUE_HISTORY[CURRENT_SEASON][team.tierKey] || team.folded
+    ? null
+    : team.historyId || rosterIdForTeam(team.tierKey, team.team);
 
   return (
     <div
@@ -17295,8 +17588,8 @@ export default function App() {
 
   // One team's past seasons and award bonuses, read when its popup opens (#79).
   // Per visit: one saved week-17 lock per past season, two Sleeper calls per
-  // league-season, and only this team's own xPointsLive docs. 2022 isn't read:
-  // it has no lock, and its Sleeper totals run past week 17 (#62).
+  // league-season, and only this team's own xPointsLive docs. 2022 is
+  // HISTORY_2022 (#80).
   const historySeasonCacheRef = useRef({}); // leagueId -> promise of rows
   const loadTeamHistory = async (tKey, rosterId) => {
     const cache = historySeasonCacheRef.current;
@@ -17334,16 +17627,18 @@ export default function App() {
   const openTeamProfile = (row, tKey) => {
     const t = TIERS.find((x) => x.key === tKey);
     const leagueId = leagueMap[tKey];
+    // Opened from a 2022 FLHS page: that year's roster ids differ (#80).
+    const flhs2022 = tKey === "FLHS" &&
+      ((view === "standings" && Number(standingsSeason) === 2022) || (view === "weeklyawards" && Number(weeklyAwardsSeason) === 2022));
+    const historyId = flhs2022 && row.rosterId in FLHS_2022_IDS ? FLHS_2022_IDS[row.rosterId] : row.rosterId;
     setSelectedTeam({
       team: row.team,
       tierKey: tKey,
       tierName: t ? t.name : tKey,
       maxPts: row.maxPts,
       rosterId: row.rosterId,
-      // 2022's roster ids haven't been checked against later seasons, so a team
-      // opened from a 2022 page finds its history by name instead (#79).
-      idUnconfirmed:
-        (view === "standings" && Number(standingsSeason) === 2022) || (view === "weeklyawards" && Number(weeklyAwardsSeason) === 2022),
+      historyId,
+      folded: historyId === null,
       leagueId,
       // row.coach covers Standings ("—" for an open team, a real name
       // otherwise) and the Open Teams list (always "—"). The Coaches tab's
