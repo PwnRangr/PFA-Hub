@@ -3885,6 +3885,9 @@ const COACH_TROPHIES = {
 // just enough to visually distinguish the two award categories.
 function TrophyIcon({ award, size = 14 }) {
   const isChampion = award === "League Champion";
+  if (award === SEVEN_AWARD) {
+    return <img src={SEVEN_MARK} alt={SEVEN_AWARD} style={{ height: size, width: "auto", background: "#fff", padding: 1, borderRadius: 2, display: "inline-block", boxSizing: "border-box" }} />;
+  }
   // Yearly awards wear their Trophy Room colour (2026-12-26, #72).
   const awardType = ALLIANCE_AWARD_TYPES.find((t) => t.label === award);
   const color = isChampion ? "#E8A33D" : awardType ? awardType.color : "#8494AC";
@@ -4041,6 +4044,13 @@ const badgesFor = (allTrophies, name) => {
       }
     })
   );
+  sevenBowlWins().forEach((w) => {
+    const mine = [w.coach, ...w.seats].some((c) => {
+      const t = splitCoachTag(c); // a plain name also shows his Legacy seats' wins
+      return c.toLowerCase() === key || (t.family === "l" && t.base.toLowerCase() === key);
+    });
+    if (mine) awards.push({ award: SEVEN_AWARD, league: "SWAC", year: w.year });
+  });
   return titles.concat(awards);
 };
 
@@ -5302,6 +5312,8 @@ function TeamHistory({ tierKey, rosterId, current, currentStints, load, club300,
     trips.length && { label: "Playoff record", text: `${poW}–${poL} in ${trips.length} ${trips.length === 1 ? "trip" : "trips"}` },
     titles.length && { icon: "League Champion", label: "League champion", text: titles.map((r) => r.year).join(", ") },
     ...yearly.map((a) => ({ icon: a.type.label, label: a.type.label, text: `${a.year}, ${a.coach}` })),
+    ...sevenBowlWins().filter((w) => tierKey === "SWAC" && normTeamKey(w.team) === normTeamKey(teamNameIn(tierKey, rosterId, w.year)))
+      .map((w) => ({ icon: SEVEN_AWARD, label: SEVEN_AWARD, text: `${w.year}, ${w.coach}` })),
     conf.length && { label: flatLeague ? "Regular-season title" : "Conference title", text: yearsOf(conf) },
     got("divisionWinner").length && { label: "Division title", text: yearsOf(got("divisionWinner")) },
     got("allianceWeeklyHigh").length && { label: "Weekly Alliance high", n: got("allianceWeeklyHigh").length, text: weeksByYear(got("allianceWeeklyHigh")) },
@@ -8018,6 +8030,15 @@ const LIVE_BOWLS = {
     { name: "Indiana Bowl", logo: INDIANA_MARK, week: 18, when: "Week 18", teams: ["Purdue", "Indiana"], rosterIds: [12, 11] },
   ],
 };
+// The 7Eleven Bowl's winners wear its logo as a trophy, coach and team (Troy,
+// 2026-12-31, #98). Read from SEVEN_BOWLS, so a season counts once its `score` is
+// written in. `seats` are other names the same win belongs to.
+const SEVEN_AWARD = "7Eleven Bowl";
+const sevenBowlWins = () => Object.keys(SEVEN_BOWLS).filter((y) => SEVEN_BOWLS[y].score).map((y) => {
+  const b = SEVEN_BOWLS[y], i = b.score[0] > b.score[1] ? 0 : 1;
+  return { year: Number(y), team: bowlTeamFull("SWAC", b.teams[i]), coach: b.coaches[i], seats: b.seats || [] };
+});
+
 // Drawn, so it needs no image file. Shown on every 7Eleven Bowl; a game's
 // `link` makes it clickable.
 function Taquito() {
@@ -8063,8 +8084,9 @@ const BOWL_TEAM_FULL = {
     Alcorn: "Alcorn State Braves", "Jackson St": "Jackson State Tigers", "Florida A&M": "Florida A&M Rattlers", Bethune: "Bethune-Cookman Wildcats",
   },
 };
+const bowlTeamFull = (tierKey, team) => (TIER_SHORT_TO_FULL[tierKey] || {})[team] || (BOWL_TEAM_FULL[tierKey] || {})[team];
 const bowlWinnerLogo = (tierKey, team) => {
-  const full = (TIER_SHORT_TO_FULL[tierKey] || {})[team] || (BOWL_TEAM_FULL[tierKey] || {})[team];
+  const full = bowlTeamFull(tierKey, team);
   return (full && TEAM_ART[tierKey] && TEAM_ART[tierKey][normTeamKey(full)]) || null;
 };
 
@@ -8157,7 +8179,7 @@ function TackyBowl({ year, scores }) {
         <div style={{ fontSize: 13, lineHeight: 1.2, fontWeight: 700, color: "#fff", textShadow: "1px 1px 0 #000", margin: "6px 0 7px" }}>
           {g.note}{g.live && <span style={{ color: "#FFF200" }}> · LIVE!!!</span>}
         </div>
-        <div style={{ background: "#fff", color: "#EE2526", fontWeight: 700, fontSize: 11.5, lineHeight: 1.7, margin: "0 -8px 8px", whiteSpace: "nowrap" }}>★ SEVENTH PLACE NEVER TASTED SO SEVENTH ★</div>
+        <div style={{ background: "#fff", color: "#EE2526", fontWeight: 700, fontSize: 10.5, lineHeight: 1.8, margin: "0 -8px 8px", whiteSpace: "nowrap", overflow: "hidden" }}>★ SEVENTH PLACE NEVER TASTED SO {n % 2 ? "SEVENLY" : "SEVENTH"} ★</div>
         <div className="flex items-center justify-center gap-3">
           {g.link ? (
             <a href={g.link} target="_blank" rel="noopener noreferrer" style={{ display: "block", textDecoration: "none", color: "#FFF200", fontSize: 12, fontWeight: 700, textShadow: "1px 1px 0 #000" }}
@@ -8363,7 +8385,7 @@ const SWAC_CLR = {
 // real week-17 pairing. Once 2026 is final, give it a `score` like the others.
 const SEVEN_BOWLS = {
   2026: { week: 17, note: SWAC_BOWL_NAME_2026, poster: "/art/7eleven-bowl-poster-2026.png", rosterIds: [13, 16], teams: ["PVAM", "Jackson St"], coaches: ["MambasDisciples", "DirtyByrd30"], link: "https://youtube.com/shorts/Ww70x1qJLIs" },
-  2025: { week: 17, note: SWAC_BOWL_NAME_2025, score: [238.85, 169.25], teams: ["Alcorn", "Florida A&M"], coaches: ["PwnRangr", "DaBouse"] },
+  2025: { week: 17, note: SWAC_BOWL_NAME_2025, score: [238.85, 169.25], teams: ["Alcorn", "Florida A&M"], coaches: ["PwnRangr", "DaBouse"], seats: ["PwnRangr int9"] },
   2024: { week: 17, note: SWAC_BOWL_NAME_2024, score: [219.8, 154.7], teams: ["Morgan St", "Alabama St"], coaches: ["OlaveGarden18", "WillStephensSr"] },
   2023: { week: 17, note: SWAC_BOWL_NAME_2023, score: [325.1, 270.25], teams: ["PVAM", "Bethune"], coaches: ["MambasDisciples", "Sb428"] },
 };
