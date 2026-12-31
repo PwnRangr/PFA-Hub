@@ -8019,11 +8019,11 @@ const LIVE_BOWLS = {
   ],
 };
 // Drawn, so it needs no image file. Shown on every 7Eleven Bowl; a game's
-// `link` makes its tray clickable.
+// `link` makes it clickable.
 function Taquito() {
   return (
-    <svg width="104" height="40" viewBox="0 0 104 40" aria-hidden="true" style={{ display: "block" }}>
-      <g transform="rotate(-9 52 20)">
+    <svg width="104" height="24" viewBox="0 8 104 24" aria-hidden="true" style={{ display: "block", margin: "0 auto" }}>
+      <g>
         <rect x="9" y="11" width="88" height="19" rx="8" fill="#B8651B" />
         <rect x="9" y="11" width="88" height="14" rx="7" fill="#D98A33" />
         <rect x="16" y="13" width="74" height="4" rx="2" fill="#EFB05E" />
@@ -8070,13 +8070,14 @@ const bowlWinnerLogo = (tierKey, team) => {
 
 // The 7Eleven Bowl's two team rows. The loser is dimmed.
 function BowlRows({ g, colors }) {
+  const ink = (t, i) => colors[t][1] + (g.win !== null && g.win !== i ? "A6" : ""); // A6 = 65% see-through text
   return g.teams.map((t, i) => (
     <div key={t} className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs" style={{ background: colors[t][0] }}>
-      <span className="text-left leading-tight" style={{ color: colors[t][1], opacity: g.win !== null && g.win !== i ? 0.55 : 1 }}>
+      <span className="text-left leading-tight" style={{ color: ink(t, i) }}>
         <span className="block font-semibold">{t}</span>
         <span className="block" style={{ fontSize: 10 }}>{g.coaches[i]}</span>
       </span>
-      <span style={{ color: colors[t][1], opacity: g.win !== null && g.win !== i ? 0.55 : 1, fontFamily: "'IBM Plex Mono', monospace", fontWeight: g.win === i ? 700 : 400 }}>
+      <span style={{ color: ink(t, i), fontFamily: "'IBM Plex Mono', monospace", fontWeight: g.win === i ? 700 : 400 }}>
         {typeof g.pts[i] === "number" && (g.known || g.pts[i] > 0) ? fmt(g.pts[i]) : "\u2014"}
       </span>
     </div>
@@ -8085,12 +8086,13 @@ function BowlRows({ g, colors }) {
 
 // The 7Eleven Bowl: loud, tacky and unappetizing on purpose (Troy, 2026-12-31,
 // #94). Seasons cycle red, orange, green from the logo. The links are 7-Eleven's
-// real pages; the last one differs by card. All movement stops for visitors who
-// ask their device for reduced motion (site-wide rule).
+// real pages; the last one differs by card. Toned down the same day at Troy's request:
+// small, level, no stripes, no stink, no fly. Only the winner's
+// starburst turns (he loves that).
 const TACKY_THEMES = [
-  { bg: "#EE2526", stripe: "#C4161C", loud: "#FFF200", edge: "#008061", btn: "#008061" },
-  { bg: "#F58220", stripe: "#DB6A0B", loud: "#FFFFFF", edge: "#EE2526", btn: "#EE2526" },
-  { bg: "#008061", stripe: "#00664D", loud: "#FFF200", edge: "#F58220", btn: "#F58220" },
+  { bg: "#EE2526", loud: "#FFF200", edge: "#008061", btn: "#008061" },
+  { bg: "#F58220", loud: "#FFFFFF", edge: "#EE2526", btn: "#EE2526" },
+  { bg: "#008061", loud: "#FFF200", edge: "#F58220", btn: "#F58220" },
 ];
 const TACKY_SLOGANS = [
   "Rolling since week 1!", "Mostly lukewarm!", "Seventh-best meat tube!", "Now with 7% more grease!",
@@ -8108,56 +8110,10 @@ const TACKY_EXTRA = [
 const TACKY_FONT = "'Comic Sans MS', 'Comic Sans', 'Comic Neue', cursive";
 const TACKY_HEAD = "Impact, 'Anton', 'Arial Black', sans-serif";
 const TACKY_CSS = `
-@keyframes tq-blink { 0%, 60% { opacity: 1 } 61%, 100% { opacity: .25 } }
-@keyframes tq-wobble { 0%, 100% { transform: rotate(-3deg) } 50% { transform: rotate(3deg) } }
 @keyframes tq-spin { to { transform: rotate(360deg) } }
-@keyframes tq-roll { 0%, 100% { transform: translateX(-7px) rotate(-3deg) } 50% { transform: translateX(7px) rotate(3deg) } }
-@keyframes tq-stink { 0% { transform: translateY(5px); opacity: 0 } 40% { opacity: .9 } 100% { transform: translateY(-7px); opacity: 0 } }
-@keyframes tq-drip { 0% { transform: translateY(0); opacity: 0 } 20% { opacity: 1 } 100% { transform: translateY(20px); opacity: 0 } }
-@keyframes tq-fly { 0% { transform: translate(0, 0) } 25% { transform: translate(38px, -9px) } 50% { transform: translate(80px, 6px) } 75% { transform: translate(34px, 15px) } 100% { transform: translate(0, 0) } }
-.tq-btn { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 3px 4px; font-size: 14px; line-height: 1.1; font-weight: 700; color: #fff; text-decoration: none; border: 3px outset #fff; border-radius: 999px; text-shadow: 1px 1px 0 #000; }
+.tq-btn { display: flex; align-items: center; justify-content: center; min-height: 28px; padding: 1px 4px; font-size: 12px; line-height: 1.1; font-weight: 700; color: #fff; text-decoration: none; border: 2px outset #fff; border-radius: 999px; text-shadow: 1px 1px 0 #000; }
 .tq-btn:hover, .tq-btn:focus-visible { background: #FFF200 !important; color: #EE2526; text-shadow: none; }
 `;
-function TackyTray({ g, name }) {
-  const tray = (
-    <span style={{
-      display: "block", height: 124, overflow: "hidden", border: "3px ridge #fff",
-      // Checked deli paper with grease soaking through
-      background: "radial-gradient(circle at 30% 74%, rgba(150,105,0,.55) 0 15px, transparent 22px), radial-gradient(circle at 74% 62%, rgba(150,105,0,.5) 0 21px, transparent 29px), repeating-linear-gradient(0deg, rgba(238,37,38,.55) 0 8px, transparent 8px 16px), repeating-linear-gradient(90deg, rgba(238,37,38,.55) 0 8px, transparent 8px 16px), #FFF6D6",
-    }}>
-      <span style={{ display: "block", position: "relative", width: 162, height: 82, margin: "0 auto", transform: "scale(1.5)", transformOrigin: "top center" }}>
-      <svg width="104" height="26" viewBox="0 0 104 26" aria-hidden="true" style={{ position: "absolute", left: 30, top: 0 }}>
-        {[22, 50, 78].map((x, i) => (
-          <path key={x} d={`M${x} 24 q-7 -5 0 -10 t0 -10`} fill="none" stroke="#4A6200" strokeWidth="4" strokeLinecap="round"
-            style={{ animation: `tq-stink 1.9s ${i * 0.5}s infinite` }} />
-        ))}
-      </svg>
-      <span style={{ position: "absolute", left: 28, top: 24, animation: "tq-roll 1.4s ease-in-out infinite" }}><Taquito /></span>
-      {[47, 81, 111].map((x, i) => (
-        <span key={x} style={{
-          position: "absolute", left: x, top: 54, width: 6, height: 9, background: "#D9A400", border: "1px solid #8F5F00",
-          borderRadius: "50% 50% 50% 50% / 70% 70% 35% 35%", animation: `tq-drip 1.7s ${i * 0.55}s infinite`,
-        }} />
-      ))}
-      <svg width="16" height="13" viewBox="0 0 16 13" aria-hidden="true" style={{ position: "absolute", left: 27, top: 24, animation: "tq-fly 3.1s linear infinite" }}>
-        <ellipse cx="5" cy="4" rx="4" ry="2.4" fill="#CFE0EA" stroke="#333" strokeWidth=".6" transform="rotate(28 5 4)" />
-        <ellipse cx="11" cy="4" rx="4" ry="2.4" fill="#CFE0EA" stroke="#333" strokeWidth=".6" transform="rotate(-28 11 4)" />
-        <ellipse cx="8" cy="8" rx="2.7" ry="4" fill="#161616" />
-      </svg>
-      </span>
-    </span>
-  );
-  if (!g.link) return tray;
-  return (
-    <a href={g.link} target="_blank" rel="noopener noreferrer" style={{ display: "block", textDecoration: "none" }}
-      aria-label={`Watch the ${g.year} ${name} video on YouTube`}>
-      {tray}
-      <span style={{ display: "block", marginTop: 3, padding: "2px 0", background: "#000", color: "#FFF200", fontWeight: 700, fontSize: 13 }}>
-        ▶ <span style={{ animation: "tq-blink 1s infinite" }}>WATCH IT!!!</span>
-      </span>
-    </a>
-  );
-}
 function TackyBowl({ year, scores }) {
   const [failedSrc, setFailedSrc] = useState(null);
   if (!SEVEN_BOWLS[year]) return null;
@@ -8166,54 +8122,46 @@ function TackyBowl({ year, scores }) {
   const th = TACKY_THEMES[n % TACKY_THEMES.length];
   const logo = g.win !== null ? bowlWinnerLogo("SWAC", g.teams[g.win]) : null;
   return (
-    <div style={{ maxWidth: 560, margin: "28px auto 0", fontFamily: TACKY_FONT, padding: "0 10px 24px", border: "6px dashed #FFF200", background: "repeating-linear-gradient(45deg, #EE2526 0 22px, #F58220 22px 44px, #008061 44px 66px)", overflow: "hidden" }}>
+    <div className="text-center" style={{ maxWidth: 300, margin: "24px auto 0", fontFamily: TACKY_FONT, border: `4px dotted ${th.loud}`, outline: `3px solid ${th.edge}`, background: th.bg }}>
       <style>{TACKY_CSS}</style>
-      <div className="text-center" style={{ padding: "14px 0 20px" }}>
-        <span style={{ display: "inline-block", background: "#fff", padding: 6, border: "5px ridge #FFF200", animation: "tq-wobble .9s ease-in-out infinite" }}>
-          <img src={SEVEN_MARK} alt="" style={{ height: 64, objectFit: "contain", display: "block" }} />
-        </span>
-        <div style={{
-          fontFamily: TACKY_HEAD, fontSize: "clamp(34px, 9vw, 60px)", lineHeight: 1, marginTop: 6, textTransform: "uppercase",
-          color: "#FFF200", transform: "rotate(-2deg)", textShadow: "2px 2px 0 #EE2526, 4px 4px 0 #000, 6px 6px 0 #fff",
-        }}>7Eleven Bowl</div>
-        <div style={{ display: "inline-block", marginTop: 14, padding: "2px 12px", background: "#fff", color: "#EE2526", fontWeight: 700, fontSize: 15 }}>
-          <span style={{ animation: "tq-blink 1.2s infinite" }}>★ SEVENTH PLACE NEVER TASTED SO SEVENTH ★</span>
+      <div style={{ padding: "8px 8px 9px" }}>
+        <div className="flex items-center justify-center gap-2">
+          <img src={SEVEN_MARK} alt="" style={{ height: 38, objectFit: "contain", background: "#fff", padding: 3 }} />
+          <span style={{ fontFamily: TACKY_HEAD, fontSize: 31, lineHeight: 1, textTransform: "uppercase", color: th.loud, textShadow: "2px 2px 0 #000" }}>7Eleven Bowl</span>
         </div>
-      </div>
-      <div className="text-center" style={{
-        maxWidth: 310, margin: "0 auto", border: `7px dotted ${th.loud}`, outline: `6px solid ${th.edge}`, transform: `rotate(${n % 2 ? 1.2 : -1.2}deg)`,
-        background: `repeating-linear-gradient(-45deg, ${th.bg} 0 12px, ${th.stripe} 12px 24px)`,
-      }}>
-        <div style={{ padding: "10px 10px 12px" }}>
-          <div style={{ fontFamily: TACKY_HEAD, fontSize: 48, lineHeight: 1, color: th.loud, textShadow: "3px 3px 0 #000" }}>{year}</div>
-          <div style={{ fontSize: 14, fontWeight: 700, color: "#fff", textShadow: "1px 1px 0 #000" }}>
-            Week {g.week}{g.live && <span style={{ color: "#FFF200", animation: "tq-blink 1s infinite" }}> · LIVE!!!</span>}
-          </div>
-          <div style={{ fontSize: 19, lineHeight: 1.15, fontWeight: 700, color: th.loud, textShadow: "1px 1px 0 #000, 2px 2px 0 #000", margin: "6px 0 10px" }}>{g.note}</div>
-          <TackyTray g={g} name="7Eleven Bowl" />
-          <div style={{ marginTop: 10, background: "#FFF200", color: "#EE2526", fontWeight: 700, fontSize: 16, padding: "3px 0", transform: "rotate(-2deg)", border: "2px solid #000" }}>
-            {TACKY_SLOGANS[n % TACKY_SLOGANS.length]}
-          </div>
+        <div style={{ fontSize: 13, lineHeight: 1.2, fontWeight: 700, color: "#fff", textShadow: "1px 1px 0 #000", margin: "6px 0 7px" }}>
+          {g.note}{g.live && <span style={{ color: "#FFF200" }}> · LIVE!!!</span>}
+        </div>
+        <div style={{ background: "#fff", color: "#EE2526", fontWeight: 700, fontSize: 11.5, lineHeight: 1.7, margin: "0 -8px 8px", whiteSpace: "nowrap" }}>★ SEVENTH PLACE NEVER TASTED SO SEVENTH ★</div>
+        <div className="flex items-center justify-center gap-3">
+          {g.link ? (
+            <a href={g.link} target="_blank" rel="noopener noreferrer" style={{ display: "block", textDecoration: "none", color: "#FFF200", fontSize: 12, fontWeight: 700, textShadow: "1px 1px 0 #000" }}
+              aria-label={`Watch the ${year} 7Eleven Bowl video on YouTube`}>
+              <Taquito />▶ WATCH IT!!!
+            </a>
+          ) : <span><Taquito /></span>}
           {logo && failedSrc !== logo && (
-            <div style={{ position: "relative", width: 132, height: 132, margin: "12px auto 0" }}>
-              {/* Winner's logo on a turning starburst */}
-              <svg width="132" height="132" viewBox="-66 -66 132 132" aria-hidden="true" style={{ position: "absolute", left: 0, top: 0, animation: "tq-spin 14s linear infinite" }}>
+            <span style={{ display: "block", position: "relative", width: 72, height: 72 }}>
+              <svg width="72" height="72" viewBox="-66 -66 132 132" aria-hidden="true" style={{ position: "absolute", left: 0, top: 0, animation: "tq-spin 14s linear infinite" }}>
                 <polygon fill="#FFF200" stroke="#000" strokeWidth="2" points={Array.from({ length: 32 }, (_, k) => {
-                  const rad = k % 2 ? 51 : 64, t = (k * Math.PI) / 16;
+                  const rad = k % 2 ? 53 : 64, t = (k * Math.PI) / 16;
                   return `${(rad * Math.cos(t)).toFixed(1)},${(rad * Math.sin(t)).toFixed(1)}`;
                 }).join(" ")} />
-                <circle r="44" fill="#fff" />
+                <circle r="48" fill="#fff" />
               </svg>
-              <img src={logo} alt={g.teams[g.win]} onError={() => setFailedSrc(logo)} style={{ position: "absolute", left: 32, top: 32, width: 68, height: 68, objectFit: "contain" }} />
-            </div>
+              <img src={logo} alt={g.teams[g.win]} onError={() => setFailedSrc(logo)} style={{ position: "absolute", left: 16, top: 16, width: 40, height: 40, objectFit: "contain" }} />
+            </span>
           )}
         </div>
-        <div style={{ borderTop: "3px solid #fff", borderBottom: "3px solid #fff", fontFamily: "'Barlow', sans-serif" }}><BowlRows g={g} colors={SWAC_CLR} /></div>
-        <div className="grid grid-cols-2 gap-2" style={{ padding: 8 }}>
-          {[...TACKY_LINKS, TACKY_EXTRA[n % TACKY_EXTRA.length]].map(([label, href]) => (
-            <a key={label} className="tq-btn" href={href} target="_blank" rel="noopener noreferrer" style={{ background: th.btn }}>{label}</a>
-          ))}
+        <div style={{ display: "inline-block", marginTop: 7, padding: "0 10px", background: "#FFF200", color: "#EE2526", fontWeight: 700, fontSize: 13, border: "1px solid #000" }}>
+          {TACKY_SLOGANS[n % TACKY_SLOGANS.length]}
         </div>
+      </div>
+      <div style={{ borderTop: "2px solid #fff", borderBottom: "2px solid #fff", fontFamily: "'Barlow', sans-serif" }}><BowlRows g={g} colors={SWAC_CLR} /></div>
+      <div className="grid grid-cols-2 gap-1" style={{ padding: 6 }}>
+        {[...TACKY_LINKS, TACKY_EXTRA[n % TACKY_EXTRA.length]].map(([label, href]) => (
+          <a key={label} className="tq-btn" href={href} target="_blank" rel="noopener noreferrer" style={{ background: th.btn }}>{label}</a>
+        ))}
       </div>
     </div>
   );
@@ -8369,7 +8317,9 @@ const SWAC_BANNERS = [
 ];
 const SWAC_CONSO_BANNERS = [[112, 324, "", "#111"], [560, 324, "Consolation", "#C8102E"]];
 // Names as on Troy's own bowl strip (2026-12-31, #93).
-const SWAC_BOWL_NAME = "The 7Eleven Super Savings Seven Days A Week Seventh Place Taquito Bowl"; // 2025 and 2026
+// The name changes a little every year.
+const SWAC_BOWL_NAME_2026 = "The Week 17 7Eleven Super Savings Seven Days A Week Seventh Place Taquito Bowl";
+const SWAC_BOWL_NAME_2025 = "The 7Eleven Super Savings Seven Days A Week Seventh Place Taquito Bowl";
 const SWAC_BOWL_NAME_2024 = "The 7Eleven Seventh Place Taquito Bowl";
 const SWAC_BOWL_NAME_2023 = "The 7Eleven Super Savings Seven Days A Week Bowl";
 
@@ -8387,8 +8337,8 @@ const SWAC_CLR = {
 // The 7th-place game each season. Different teams every year; 2026's two are the
 // real week-17 pairing. Once 2026 is final, give it a `score` like the others.
 const SEVEN_BOWLS = {
-  2026: { week: 17, note: SWAC_BOWL_NAME, rosterIds: [13, 16], teams: ["PVAM", "Jackson St"], coaches: ["MambasDisciples", "DirtyByrd30"], link: "https://youtube.com/shorts/Ww70x1qJLIs" },
-  2025: { week: 17, note: SWAC_BOWL_NAME, score: [238.85, 169.25], teams: ["Alcorn", "Florida A&M"], coaches: ["PwnRangr", "DaBouse"] },
+  2026: { week: 17, note: SWAC_BOWL_NAME_2026, rosterIds: [13, 16], teams: ["PVAM", "Jackson St"], coaches: ["MambasDisciples", "DirtyByrd30"], link: "https://youtube.com/shorts/Ww70x1qJLIs" },
+  2025: { week: 17, note: SWAC_BOWL_NAME_2025, score: [238.85, 169.25], teams: ["Alcorn", "Florida A&M"], coaches: ["PwnRangr", "DaBouse"] },
   2024: { week: 17, note: SWAC_BOWL_NAME_2024, score: [219.8, 154.7], teams: ["Morgan St", "Alabama St"], coaches: ["OlaveGarden18", "WillStephensSr"] },
   2023: { week: 17, note: SWAC_BOWL_NAME_2023, score: [325.1, 270.25], teams: ["PVAM", "Bethune"], coaches: ["MambasDisciples", "Sb428"] },
 };
@@ -8426,7 +8376,7 @@ const SWAC_2025_PLAYOFFS = {
       winners: [[448, 19, "Jackson St"], [448, 95, "Bethune"], [448, 190, "Alcorn"]],
       places: [
         [448, 38, "9th pick", "3rd place"], [448, 114, "11th pick", "5th place"],
-        [448, 209, "", SWAC_BOWL_NAME],
+        [448, 209, "", SWAC_BOWL_NAME_2025],
       ],
     },
   ],
@@ -11728,7 +11678,7 @@ const R3_LIVE = {
     banners: IVY_BANNERS, consoBanners: IVY_CONSO_BANNERS,
   },
   SWAC: {
-    bowlName: SWAC_BOWL_NAME, // the 7th-place game's name; check it each season
+    bowlName: SWAC_BOWL_NAME_2026, // the 7th-place game's name; check it each season
     colors: SWAC_CLR, logoSrc: SWAC_MARK, trophy: SWAC_TROPHY, logo: "SWAC",
     banners: SWAC_BANNERS, consoBanners: SWAC_CONSO_BANNERS,
     // 2026-12-10/13: entries keyed by ROSTER_IDENTITY's canonical names (the
