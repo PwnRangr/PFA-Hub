@@ -8110,24 +8110,49 @@ const TACKY_EXTRA = [
 const TACKY_FONT = "'Comic Sans MS', 'Comic Sans', 'Comic Neue', cursive";
 const TACKY_HEAD = "Impact, 'Anton', 'Arial Black', sans-serif";
 const TACKY_CSS = `
+.tq-title { background: none; border: 0; padding: 0; cursor: pointer; }
+.tq-title:hover, .tq-title:focus-visible { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
 @keyframes tq-spin { to { transform: rotate(360deg) } }
 .tq-btn { display: flex; align-items: center; justify-content: center; min-height: 28px; padding: 1px 4px; font-size: 12px; line-height: 1.1; font-weight: 700; color: #fff; text-decoration: none; border: 2px outset #fff; border-radius: 999px; text-shadow: 1px 1px 0 #000; }
 .tq-btn:hover, .tq-btn:focus-visible { background: #FFF200 !important; color: #EE2526; text-shadow: none; }
 `;
+// Full-size poster over the page. Closes on a click anywhere, or Escape.
+function PosterModal({ src, alt, onClose }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div onClick={onClose} role="dialog" aria-modal="true" aria-label={alt} className="fixed inset-0 z-50 flex flex-col items-center justify-center p-3" style={{ background: "rgba(11,18,32,0.88)", cursor: "zoom-out" }}>
+      {failed
+        ? <div className="text-sm" style={{ color: C.chalk }}>The poster couldn't be loaded.</div>
+        : <img src={src} alt={alt} onError={() => setFailed(true)} style={{ maxWidth: "min(100%, 760px)", maxHeight: "calc(100vh - 80px)", objectFit: "contain", display: "block" }} />}
+      <button type="button" autoFocus onClick={onClose} className="mt-2 px-4 py-1.5 text-xs uppercase tracking-wider" style={{ color: C.chalk, fontFamily: "'Barlow', sans-serif" }}>close</button>
+    </div>
+  );
+}
 function TackyBowl({ year, scores }) {
   const [failedSrc, setFailedSrc] = useState(null);
+  const [showPoster, setShowPoster] = useState(false);
+  const closePoster = useCallback(() => setShowPoster(false), []);
   if (!SEVEN_BOWLS[year]) return null;
   const g = resolveBowl({ ...SEVEN_BOWLS[year], year }, scores);
   const n = Math.abs(2026 - year); // 2026 red, 2025 orange, 2024 green, 2023 red...
   const th = TACKY_THEMES[n % TACKY_THEMES.length];
   const logo = g.win !== null ? bowlWinnerLogo("SWAC", g.teams[g.win]) : null;
+  const titleStyle = { fontFamily: TACKY_HEAD, fontSize: 31, lineHeight: 1, textTransform: "uppercase", color: th.loud, textShadow: "2px 2px 0 #000" };
   return (
     <div className="text-center" style={{ maxWidth: 300, margin: "24px auto 0", fontFamily: TACKY_FONT, border: `4px dotted ${th.loud}`, outline: `3px solid ${th.edge}`, background: th.bg }}>
       <style>{TACKY_CSS}</style>
+      {showPoster && <PosterModal src={g.poster} alt={`${g.note} poster: ${g.teams[0]} v ${g.teams[1]}`} onClose={closePoster} />}
       <div style={{ padding: "8px 8px 9px" }}>
         <div className="flex items-center justify-center gap-2">
           <img src={SEVEN_MARK} alt="" style={{ height: 38, objectFit: "contain", background: "#fff", padding: 3 }} />
-          <span style={{ fontFamily: TACKY_HEAD, fontSize: 31, lineHeight: 1, textTransform: "uppercase", color: th.loud, textShadow: "2px 2px 0 #000" }}>7Eleven Bowl</span>
+          {g.poster ? (
+            <button type="button" onClick={() => setShowPoster(true)} className="tq-title" title="See the poster" aria-label={`7Eleven Bowl: see the ${year} poster`} style={titleStyle}>7Eleven Bowl</button>
+          ) : <span style={titleStyle}>7Eleven Bowl</span>}
         </div>
         <div style={{ fontSize: 13, lineHeight: 1.2, fontWeight: 700, color: "#fff", textShadow: "1px 1px 0 #000", margin: "6px 0 7px" }}>
           {g.note}{g.live && <span style={{ color: "#FFF200" }}> · LIVE!!!</span>}
@@ -8337,7 +8362,7 @@ const SWAC_CLR = {
 // The 7th-place game each season. Different teams every year; 2026's two are the
 // real week-17 pairing. Once 2026 is final, give it a `score` like the others.
 const SEVEN_BOWLS = {
-  2026: { week: 17, note: SWAC_BOWL_NAME_2026, rosterIds: [13, 16], teams: ["PVAM", "Jackson St"], coaches: ["MambasDisciples", "DirtyByrd30"], link: "https://youtube.com/shorts/Ww70x1qJLIs" },
+  2026: { week: 17, note: SWAC_BOWL_NAME_2026, poster: "/art/7eleven-bowl-poster-2026.png", rosterIds: [13, 16], teams: ["PVAM", "Jackson St"], coaches: ["MambasDisciples", "DirtyByrd30"], link: "https://youtube.com/shorts/Ww70x1qJLIs" },
   2025: { week: 17, note: SWAC_BOWL_NAME_2025, score: [238.85, 169.25], teams: ["Alcorn", "Florida A&M"], coaches: ["PwnRangr", "DaBouse"] },
   2024: { week: 17, note: SWAC_BOWL_NAME_2024, score: [219.8, 154.7], teams: ["Morgan St", "Alabama St"], coaches: ["OlaveGarden18", "WillStephensSr"] },
   2023: { week: 17, note: SWAC_BOWL_NAME_2023, score: [325.1, 270.25], teams: ["PVAM", "Bethune"], coaches: ["MambasDisciples", "Sb428"] },
