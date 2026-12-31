@@ -8179,7 +8179,7 @@ function TackyBowl({ year, scores }) {
         <div style={{ fontSize: 13, lineHeight: 1.2, fontWeight: 700, color: "#fff", textShadow: "1px 1px 0 #000", margin: "6px 0 7px" }}>
           {g.note}{g.live && <span style={{ color: "#FFF200" }}> · LIVE!!!</span>}
         </div>
-        <div style={{ background: "#fff", color: "#EE2526", fontWeight: 700, fontSize: 10.5, lineHeight: 1.8, margin: "0 -8px 8px", whiteSpace: "nowrap", overflow: "hidden" }}>★ SEVENTH PLACE NEVER TASTED SO {n % 2 ? "SEVENLY" : "SEVENTH"} ★</div>
+        <div style={{ background: "#fff", color: "#EE2526", fontWeight: 700, fontSize: 10.5, lineHeight: 1.8, margin: "0 -8px 8px", whiteSpace: "nowrap", overflow: "hidden" }}>★ SEVENTH PLACE NEVER TASTED SO {(year - 2023) % 2 ? "SEVENLY" : "SEVENTH"} ★</div>
         <div className="flex items-center justify-center gap-3">
           {g.link ? (
             <a href={g.link} target="_blank" rel="noopener noreferrer" style={{ display: "block", textDecoration: "none", color: "#FFF200", fontSize: 12, fontWeight: 700, textShadow: "1px 1px 0 #000" }}
