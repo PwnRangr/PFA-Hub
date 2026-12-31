@@ -6653,11 +6653,12 @@ function GridBracket({ data }) {
 // A week-18 bowl logo. Collapses to the same 6px spacer an unillustrated bowl
 // uses if the file is missing, so the bar below it never shifts.
 function BowlLogo({ src }) {
+  const h = src === HOGS_MARK ? 72 : 46; // detailed art needs the room
   const [failedSrc, setFailedSrc] = useState(null);
   if (failedSrc === src) return <div style={{ height: 6 }} />;
   return (
     <img src={src} alt="" onError={() => setFailedSrc(src)}
-         style={{ height: 46, display: "block", margin: "0 auto 3px", objectFit: "contain" }} />
+         style={{ height: h, display: "block", margin: "0 auto 3px", objectFit: "contain" }} />
   );
 }
 
@@ -6666,9 +6667,10 @@ function BowlLogo({ src }) {
 // only and nothing here feeds the standings maths. The winner bar is derived
 // from the two scores rather than stored, so a bowl with no result yet (or a
 // tie) renders as unplayed instead of declaring a false winner.
-function GBowls({ data }) {
+function GBowls({ data, tierKey }) {
+  const [failed, setFailed] = useState({});
   if (!data || !data.games || !data.games.length) return null;
-  const cellW = (n) => (n.length <= 16 ? 120 : n.length <= 40 ? 170 : 210);
+  const cellW = (n) => (n.length <= 18 ? 120 : n.length <= 40 ? 170 : 210);
   const clr = (t) => (data.colors && data.colors[t]) || TEAM_CLR[t] || ["#2A3550", C.chalk];
   const Bar = ({ team, w }) => {
     const c = clr(team);
@@ -6690,10 +6692,16 @@ function GBowls({ data }) {
         {data.games.map((g, i) => {
           const w = cellW(g.name);
           const ls = parseFloat(g.left[1]), rs = parseFloat(g.right[1]);
-          const played = ls !== rs;
-          const win = played ? (ls > rs ? g.left[0] : g.right[0]) : null;
+          const played = !g.pending && ls !== rs;
+          const win = played && !g.live ? (ls > rs ? g.left[0] : g.right[0]) : null;
+          const winLogo = win && bowlWinnerLogo(tierKey, win);
           return (
             <div key={i} style={{ textAlign: "center" }}>
+              {g.when && (
+                <div style={{ fontSize: 11, color: C.slate, marginBottom: 6 }}>
+                  {g.when}{g.live && <span style={{ color: C.turf, fontWeight: 700 }}> · Live</span>}
+                </div>
+              )}
               {g.logo
                 ? <BowlLogo src={g.logo} />
                 : <div style={{ height: 6 }} />}
@@ -6711,11 +6719,17 @@ function GBowls({ data }) {
                   }}>{g.left[1]}</div>
                 </div>
                 <div style={{
-                  width: w, minHeight: BH * 2, display: "flex", alignItems: "center",
+                  width: w, minHeight: BH * 2, display: "flex", flexDirection: "column", alignItems: "center",
                   justifyContent: "center", textAlign: "center", fontSize: g.name.length <= 40 ? 11 : 10,
                   fontWeight: 700, lineHeight: 1.15, color: C.gold, padding: "2px 5px",
                   background: "rgba(255,255,255,0.03)", border: `1px solid ${BR_LINE}`, boxSizing: "border-box",
-                }}>{g.name}</div>
+                }}>
+                  {g.name}
+                  {winLogo && !failed[winLogo] && (
+                    <img src={winLogo} alt="" onError={() => setFailed((f) => ({ ...f, [winLogo]: true }))}
+                      style={{ height: 54, maxWidth: "90%", objectFit: "contain", margin: "6px 0 4px" }} />
+                  )}
+                </div>
                 <div style={{ width: BW }}>
                   <Bar team={g.right[0]} w={BW} />
                   <div style={{
@@ -6726,7 +6740,7 @@ function GBowls({ data }) {
                   }}>{g.right[1]}</div>
                 </div>
               </div>
-              {!played && (
+              {!played && !g.pending && (
                 <div style={{ fontSize: 9, color: C.slate, marginTop: 3 }}>no result recorded</div>
               )}
             </div>
@@ -7834,7 +7848,7 @@ function r3ChampHalf(o) {
         champion: { y: 76, label: o.championLabel || "Champion", team: r3Winner(o.final) },
         boxes: r3MainBoxes(o),
       },
-      r3PlaceSection({ upper: o.third, mid: o.fifth, lower: o.seventh, picks: R3_CHAMP_PICKS }),
+      r3PlaceSection({ upper: o.third, mid: o.fifth, lower: o.seventh, picks: o.thirdLabel ? [[R3_CHAMP_PICKS[0][0], o.thirdLabel], ...R3_CHAMP_PICKS.slice(1)] : R3_CHAMP_PICKS }),
     ],
   };
 }
@@ -7977,6 +7991,233 @@ const SEC_2025_BOWLS = {
   ],
 };
 
+// Earlier OKKY Bowls (Troy, 2026-12-31, #92). Scores are Sleeper's week 18.
+const SEC_2024_BOWLS = {
+  header: "Week 18 \u2014 Rivalry Week",
+  colors: SEC_CLR,
+  games: [{ name: "OKKY Bowl", logo: OKKY_MARK, left: ["Oklahoma", "257.70"], right: ["Kentucky", "228.20"] }],
+};
+const SEC_2023_BOWLS = {
+  header: "Week 18 \u2014 Rivalry Week",
+  colors: SEC_CLR,
+  games: [{ name: "OKKY Bowl", logo: OKKY_MARK, left: ["Oklahoma", "162.80"], right: ["Kentucky", "200.25"] }],
+};
+
+// This season's bowls, on the current season's page only; each past season shows
+// its own (GRID_BRACKETS[year][tier].bowls), in the same layout. Scores come from
+// that week of the live bracket. In 2026 Oklahoma and Kentucky met in the week-17
+// 3rd-place game, so that game IS the OKKY Bowl.
+// EACH SEASON: move these into that season's *_BOWLS with final scores, then put
+// next season's games here.
+const LIVE_BOWLS = {
+  SEC: [
+    { name: "OKKY Bowl", logo: OKKY_MARK, week: 17, when: "Week 17 \u2014 3rd-place game", teams: ["Oklahoma", "Kentucky"], rosterIds: [12, 11] },
+    { name: "Cocks n Hogs Bowl", logo: HOGS_MARK, week: 18, when: "Week 18 \u2014 Rivalry Week", teams: ["South Carolina", "Arkansas"], rosterIds: [8, 3] },
+  ],
+  TEN: [
+    { name: "Indiana Bowl", logo: INDIANA_MARK, week: 18, when: "Week 18", teams: ["Purdue", "Indiana"], rosterIds: [12, 11] },
+  ],
+};
+// Drawn, so it needs no image file. Shown on every 7Eleven Bowl; a game's
+// `link` makes its tray clickable.
+function Taquito() {
+  return (
+    <svg width="104" height="40" viewBox="0 0 104 40" aria-hidden="true" style={{ display: "block" }}>
+      <g transform="rotate(-9 52 20)">
+        <rect x="9" y="11" width="88" height="19" rx="8" fill="#B8651B" />
+        <rect x="9" y="11" width="88" height="14" rx="7" fill="#D98A33" />
+        <rect x="16" y="13" width="74" height="4" rx="2" fill="#EFB05E" />
+        <path d="M24 29 C44 25 66 27 95 17" fill="none" stroke="#8F4A10" strokeWidth="1.6" strokeLinecap="round" />
+        {[[30, 21], [42, 18], [51, 23], [63, 19], [73, 22], [84, 17], [37, 25], [58, 14]].map(([x, y]) => (
+          <ellipse key={x} cx={x} cy={y} rx="2.6" ry="1.2" fill="#9C5414" opacity="0.6" />
+        ))}
+        <ellipse cx="12" cy="20.5" rx="5.5" ry="9.5" fill="#C9772A" />
+        <ellipse cx="11.5" cy="20.5" rx="3.8" ry="7.4" fill="#F6E3B4" />
+        <circle cx="11" cy="17" r="1.3" fill="#C0392B" />
+        <circle cx="12.5" cy="21.5" r="1.4" fill="#4E8B3A" />
+        <circle cx="10.6" cy="24.5" r="1.2" fill="#A8622A" />
+      </g>
+    </svg>
+  );
+}
+const resolveBowl = (g, scores) => {
+  const wk = (scores && scores[g.week]) || {};
+  const pts = g.score || g.rosterIds.map((id) => wk[id]);
+  const known = pts.every((v) => typeof v === "number") && pts[0] !== pts[1];
+  const live = known && !g.score && scores.__liveWeek === g.week;
+  return { ...g, pts, known, live, win: known && !live ? (pts[0] > pts[1] ? 0 : 1) : null };
+};
+// LIVE_BOWLS in the shape GBowls draws.
+const liveBowlsData = (tierKey, scores) => ({
+  colors: R3_LIVE[tierKey].colors, header: `${CURRENT_SEASON} Bowls`,
+  games: LIVE_BOWLS[tierKey].map((b) => {
+    const g = resolveBowl(b, scores);
+    const side = (i) => [g.teams[i], g.known ? fmt(g.pts[i]) : "\u2014"];
+    return { name: g.name, logo: g.logo, when: g.when, live: g.live, pending: !g.known, left: side(0), right: side(1) };
+  }),
+});
+// Bowl teams TIER_SHORT_TO_FULL lacks (it only lists past champions).
+const BOWL_TEAM_FULL = {
+  SEC: { Kentucky: "Kentucky Wildcats", Arkansas: "Arkansas Razorbacks" },
+  SWAC: {
+    Alcorn: "Alcorn State Braves", "Jackson St": "Jackson State Tigers", "Florida A&M": "Florida A&M Rattlers", Bethune: "Bethune-Cookman Wildcats",
+  },
+};
+const bowlWinnerLogo = (tierKey, team) => {
+  const full = (TIER_SHORT_TO_FULL[tierKey] || {})[team] || (BOWL_TEAM_FULL[tierKey] || {})[team];
+  return (full && TEAM_ART[tierKey] && TEAM_ART[tierKey][normTeamKey(full)]) || null;
+};
+
+// The 7Eleven Bowl's two team rows. The loser is dimmed.
+function BowlRows({ g, colors }) {
+  return g.teams.map((t, i) => (
+    <div key={t} className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs" style={{ background: colors[t][0] }}>
+      <span className="text-left leading-tight" style={{ color: colors[t][1], opacity: g.win !== null && g.win !== i ? 0.55 : 1 }}>
+        <span className="block font-semibold">{t}</span>
+        <span className="block" style={{ fontSize: 10 }}>{g.coaches[i]}</span>
+      </span>
+      <span style={{ color: colors[t][1], opacity: g.win !== null && g.win !== i ? 0.55 : 1, fontFamily: "'IBM Plex Mono', monospace", fontWeight: g.win === i ? 700 : 400 }}>
+        {typeof g.pts[i] === "number" && (g.known || g.pts[i] > 0) ? fmt(g.pts[i]) : "\u2014"}
+      </span>
+    </div>
+  ));
+}
+
+// The 7Eleven Bowl: loud, tacky and unappetizing on purpose (Troy, 2026-12-31,
+// #94). Seasons cycle red, orange, green from the logo. The links are 7-Eleven's
+// real pages; the last one differs by card. All movement stops for visitors who
+// ask their device for reduced motion (site-wide rule).
+const TACKY_THEMES = [
+  { bg: "#EE2526", stripe: "#C4161C", loud: "#FFF200", edge: "#008061", btn: "#008061" },
+  { bg: "#F58220", stripe: "#DB6A0B", loud: "#FFFFFF", edge: "#EE2526", btn: "#EE2526" },
+  { bg: "#008061", stripe: "#00664D", loud: "#FFF200", edge: "#F58220", btn: "#F58220" },
+];
+const TACKY_SLOGANS = [
+  "Rolling since week 1!", "Mostly lukewarm!", "Seventh-best meat tube!", "Now with 7% more grease!",
+];
+const TACKY_LINKS = [
+  ["Find a store", "https://www.7-eleven.com/locator"],
+  ["Order online", "https://www.7now.com/home"],
+  ["Apply for a job", "https://careers.7-eleven.com/"],
+];
+const TACKY_EXTRA = [
+  ["Hot foods", "https://www.7-eleven.com/products/hot-foods"],
+  ["Get rewards", "https://www.7-eleven.com/7rewards"],
+  ["Buy a franchise", "https://sites.7-eleven.com/apply-now"],
+];
+const TACKY_FONT = "'Comic Sans MS', 'Comic Sans', 'Comic Neue', cursive";
+const TACKY_HEAD = "Impact, 'Anton', 'Arial Black', sans-serif";
+const TACKY_CSS = `
+@keyframes tq-blink { 0%, 60% { opacity: 1 } 61%, 100% { opacity: .25 } }
+@keyframes tq-wobble { 0%, 100% { transform: rotate(-3deg) } 50% { transform: rotate(3deg) } }
+@keyframes tq-spin { to { transform: rotate(360deg) } }
+@keyframes tq-roll { 0%, 100% { transform: translateX(-7px) rotate(-3deg) } 50% { transform: translateX(7px) rotate(3deg) } }
+@keyframes tq-stink { 0% { transform: translateY(5px); opacity: 0 } 40% { opacity: .9 } 100% { transform: translateY(-7px); opacity: 0 } }
+@keyframes tq-drip { 0% { transform: translateY(0); opacity: 0 } 20% { opacity: 1 } 100% { transform: translateY(20px); opacity: 0 } }
+@keyframes tq-fly { 0% { transform: translate(0, 0) } 25% { transform: translate(38px, -9px) } 50% { transform: translate(80px, 6px) } 75% { transform: translate(34px, 15px) } 100% { transform: translate(0, 0) } }
+.tq-btn { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 3px 4px; font-size: 14px; line-height: 1.1; font-weight: 700; color: #fff; text-decoration: none; border: 3px outset #fff; border-radius: 999px; text-shadow: 1px 1px 0 #000; }
+.tq-btn:hover, .tq-btn:focus-visible { background: #FFF200 !important; color: #EE2526; text-shadow: none; }
+`;
+function TackyTray({ g, name }) {
+  const tray = (
+    <span style={{
+      display: "block", height: 124, overflow: "hidden", border: "3px ridge #fff",
+      // Checked deli paper with grease soaking through
+      background: "radial-gradient(circle at 30% 74%, rgba(150,105,0,.55) 0 15px, transparent 22px), radial-gradient(circle at 74% 62%, rgba(150,105,0,.5) 0 21px, transparent 29px), repeating-linear-gradient(0deg, rgba(238,37,38,.55) 0 8px, transparent 8px 16px), repeating-linear-gradient(90deg, rgba(238,37,38,.55) 0 8px, transparent 8px 16px), #FFF6D6",
+    }}>
+      <span style={{ display: "block", position: "relative", width: 162, height: 82, margin: "0 auto", transform: "scale(1.5)", transformOrigin: "top center" }}>
+      <svg width="104" height="26" viewBox="0 0 104 26" aria-hidden="true" style={{ position: "absolute", left: 30, top: 0 }}>
+        {[22, 50, 78].map((x, i) => (
+          <path key={x} d={`M${x} 24 q-7 -5 0 -10 t0 -10`} fill="none" stroke="#4A6200" strokeWidth="4" strokeLinecap="round"
+            style={{ animation: `tq-stink 1.9s ${i * 0.5}s infinite` }} />
+        ))}
+      </svg>
+      <span style={{ position: "absolute", left: 28, top: 24, animation: "tq-roll 1.4s ease-in-out infinite" }}><Taquito /></span>
+      {[47, 81, 111].map((x, i) => (
+        <span key={x} style={{
+          position: "absolute", left: x, top: 54, width: 6, height: 9, background: "#D9A400", border: "1px solid #8F5F00",
+          borderRadius: "50% 50% 50% 50% / 70% 70% 35% 35%", animation: `tq-drip 1.7s ${i * 0.55}s infinite`,
+        }} />
+      ))}
+      <svg width="16" height="13" viewBox="0 0 16 13" aria-hidden="true" style={{ position: "absolute", left: 27, top: 24, animation: "tq-fly 3.1s linear infinite" }}>
+        <ellipse cx="5" cy="4" rx="4" ry="2.4" fill="#CFE0EA" stroke="#333" strokeWidth=".6" transform="rotate(28 5 4)" />
+        <ellipse cx="11" cy="4" rx="4" ry="2.4" fill="#CFE0EA" stroke="#333" strokeWidth=".6" transform="rotate(-28 11 4)" />
+        <ellipse cx="8" cy="8" rx="2.7" ry="4" fill="#161616" />
+      </svg>
+      </span>
+    </span>
+  );
+  if (!g.link) return tray;
+  return (
+    <a href={g.link} target="_blank" rel="noopener noreferrer" style={{ display: "block", textDecoration: "none" }}
+      aria-label={`Watch the ${g.year} ${name} video on YouTube`}>
+      {tray}
+      <span style={{ display: "block", marginTop: 3, padding: "2px 0", background: "#000", color: "#FFF200", fontWeight: 700, fontSize: 13 }}>
+        ▶ <span style={{ animation: "tq-blink 1s infinite" }}>WATCH IT!!!</span>
+      </span>
+    </a>
+  );
+}
+function TackyBowl({ year, scores }) {
+  const [failedSrc, setFailedSrc] = useState(null);
+  if (!SEVEN_BOWLS[year]) return null;
+  const g = resolveBowl({ ...SEVEN_BOWLS[year], year }, scores);
+  const n = Math.abs(2026 - year); // 2026 red, 2025 orange, 2024 green, 2023 red...
+  const th = TACKY_THEMES[n % TACKY_THEMES.length];
+  const logo = g.win !== null ? bowlWinnerLogo("SWAC", g.teams[g.win]) : null;
+  return (
+    <div style={{ maxWidth: 560, margin: "28px auto 0", fontFamily: TACKY_FONT, padding: "0 10px 24px", border: "6px dashed #FFF200", background: "repeating-linear-gradient(45deg, #EE2526 0 22px, #F58220 22px 44px, #008061 44px 66px)", overflow: "hidden" }}>
+      <style>{TACKY_CSS}</style>
+      <div className="text-center" style={{ padding: "14px 0 20px" }}>
+        <span style={{ display: "inline-block", background: "#fff", padding: 6, border: "5px ridge #FFF200", animation: "tq-wobble .9s ease-in-out infinite" }}>
+          <img src={SEVEN_MARK} alt="" style={{ height: 64, objectFit: "contain", display: "block" }} />
+        </span>
+        <div style={{
+          fontFamily: TACKY_HEAD, fontSize: "clamp(34px, 9vw, 60px)", lineHeight: 1, marginTop: 6, textTransform: "uppercase",
+          color: "#FFF200", transform: "rotate(-2deg)", textShadow: "2px 2px 0 #EE2526, 4px 4px 0 #000, 6px 6px 0 #fff",
+        }}>7Eleven Bowl</div>
+        <div style={{ display: "inline-block", marginTop: 14, padding: "2px 12px", background: "#fff", color: "#EE2526", fontWeight: 700, fontSize: 15 }}>
+          <span style={{ animation: "tq-blink 1.2s infinite" }}>★ SEVENTH PLACE NEVER TASTED SO SEVENTH ★</span>
+        </div>
+      </div>
+      <div className="text-center" style={{
+        maxWidth: 310, margin: "0 auto", border: `7px dotted ${th.loud}`, outline: `6px solid ${th.edge}`, transform: `rotate(${n % 2 ? 1.2 : -1.2}deg)`,
+        background: `repeating-linear-gradient(-45deg, ${th.bg} 0 12px, ${th.stripe} 12px 24px)`,
+      }}>
+        <div style={{ padding: "10px 10px 12px" }}>
+          <div style={{ fontFamily: TACKY_HEAD, fontSize: 48, lineHeight: 1, color: th.loud, textShadow: "3px 3px 0 #000" }}>{year}</div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: "#fff", textShadow: "1px 1px 0 #000" }}>
+            Week {g.week}{g.live && <span style={{ color: "#FFF200", animation: "tq-blink 1s infinite" }}> · LIVE!!!</span>}
+          </div>
+          <div style={{ fontSize: 19, lineHeight: 1.15, fontWeight: 700, color: th.loud, textShadow: "1px 1px 0 #000, 2px 2px 0 #000", margin: "6px 0 10px" }}>{g.note}</div>
+          <TackyTray g={g} name="7Eleven Bowl" />
+          <div style={{ marginTop: 10, background: "#FFF200", color: "#EE2526", fontWeight: 700, fontSize: 16, padding: "3px 0", transform: "rotate(-2deg)", border: "2px solid #000" }}>
+            {TACKY_SLOGANS[n % TACKY_SLOGANS.length]}
+          </div>
+          {logo && failedSrc !== logo && (
+            <div style={{ position: "relative", width: 132, height: 132, margin: "12px auto 0" }}>
+              {/* Winner's logo on a turning starburst */}
+              <svg width="132" height="132" viewBox="-66 -66 132 132" aria-hidden="true" style={{ position: "absolute", left: 0, top: 0, animation: "tq-spin 14s linear infinite" }}>
+                <polygon fill="#FFF200" stroke="#000" strokeWidth="2" points={Array.from({ length: 32 }, (_, k) => {
+                  const rad = k % 2 ? 51 : 64, t = (k * Math.PI) / 16;
+                  return `${(rad * Math.cos(t)).toFixed(1)},${(rad * Math.sin(t)).toFixed(1)}`;
+                }).join(" ")} />
+                <circle r="44" fill="#fff" />
+              </svg>
+              <img src={logo} alt={g.teams[g.win]} onError={() => setFailedSrc(logo)} style={{ position: "absolute", left: 32, top: 32, width: 68, height: 68, objectFit: "contain" }} />
+            </div>
+          )}
+        </div>
+        <div style={{ borderTop: "3px solid #fff", borderBottom: "3px solid #fff", fontFamily: "'Barlow', sans-serif" }}><BowlRows g={g} colors={SWAC_CLR} /></div>
+        <div className="grid grid-cols-2 gap-2" style={{ padding: 8 }}>
+          {[...TACKY_LINKS, TACKY_EXTRA[n % TACKY_EXTRA.length]].map(([label, href]) => (
+            <a key={label} className="tq-btn" href={href} target="_blank" rel="noopener noreferrer" style={{ background: th.btn }}>{label}</a>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 // --- 2025 Big Ten ----------------------------------------------------------
 const TEN_BANNERS = [[112, 324, "BIG10 Conference", "#4F9BD9"], [560, 324, "Championship", "#4F9BD9"]];
@@ -8108,6 +8349,12 @@ const TEN_2025_BOWLS = {
     { name: "Indiana Bowl", logo: INDIANA_MARK, left: ["Purdue", "191.35"], right: ["Indiana", "191.80"] },
   ],
 };
+const TEN_2024_BOWLS = {
+  header: "Week 18",
+  colors: TEN_CLR,
+  games: [{ name: "Indiana Bowl", logo: INDIANA_MARK, left: ["Purdue", "174.50"], right: ["Indiana", "191.35"] }],
+};
+
 
 
 // --- 2025 SWAC -------------------------------------------------------------
@@ -8121,7 +8368,10 @@ const SWAC_BANNERS = [
   [560, 324, "Championship", "#C8102E"],
 ];
 const SWAC_CONSO_BANNERS = [[112, 324, "", "#111"], [560, 324, "Consolation", "#C8102E"]];
-const SWAC_BOWL_NAME = "7-11 Seven Days A Week 7th Place Super Savings Bowl";
+// Names as on Troy's own bowl strip (2026-12-31, #93).
+const SWAC_BOWL_NAME = "The 7Eleven Super Savings Seven Days A Week Seventh Place Taquito Bowl"; // 2025 and 2026
+const SWAC_BOWL_NAME_2024 = "The 7Eleven Seventh Place Taquito Bowl";
+const SWAC_BOWL_NAME_2023 = "The 7Eleven Super Savings Seven Days A Week Bowl";
 
 const SWAC_CLR = {
   "Jackson St": ["#123B63", "#FFFFFF"], "Florida A&M": ["#F58220", "#154734"],
@@ -8132,6 +8382,15 @@ const SWAC_CLR = {
   "SC St": ["#7B2635", "#6F9BD1"], "Norfolk St": ["#046A38", "#F0B323"],
   "Grambling": ["#E3B23C", "#231F20"], "Pine Bluff": ["#C9A227", "#231F20"],
   "TX Southern": ["#C4C6C8", "#5B0E2D"], "NC Central": ["#862633", "#C4C6C8"],
+};
+
+// The 7th-place game each season. Different teams every year; 2026's two are the
+// real week-17 pairing. Once 2026 is final, give it a `score` like the others.
+const SEVEN_BOWLS = {
+  2026: { week: 17, note: SWAC_BOWL_NAME, rosterIds: [13, 16], teams: ["PVAM", "Jackson St"], coaches: ["MambasDisciples", "DirtyByrd30"], link: "https://youtube.com/shorts/Ww70x1qJLIs" },
+  2025: { week: 17, note: SWAC_BOWL_NAME, score: [238.85, 169.25], teams: ["Alcorn", "Florida A&M"], coaches: ["PwnRangr", "DaBouse"] },
+  2024: { week: 17, note: SWAC_BOWL_NAME_2024, score: [219.8, 154.7], teams: ["Morgan St", "Alabama St"], coaches: ["OlaveGarden18", "WillStephensSr"] },
+  2023: { week: 17, note: SWAC_BOWL_NAME_2023, score: [325.1, 270.25], teams: ["PVAM", "Bethune"], coaches: ["MambasDisciples", "Sb428"] },
 };
 
 const SWAC_2025_PLAYOFFS = {
@@ -10051,7 +10310,7 @@ const GLIAC_2022_CONSOLATION = r3ConsoHalf({
 const SWAC_2024_PLAYOFFS = r3ChampHalfBowl({
   colors: SWAC_CLR, logo: "SWAC", logoSrc: SWAC_MARK, trophy: SWAC_TROPHY,
   banners: SWAC_BANNERS,
-  bowlName: "The 7Eleven Seven Days A Week 7th Place Super Savings Bowl",
+  bowlName: SWAC_BOWL_NAME_2024,
   wk15: [
     ["Bethune", "244.70", "Alabama St", "150.20"],
     ["Jackson St", "298.85", "SC St", "192.00"],
@@ -10109,7 +10368,7 @@ const SWAC_2024_CONSOLATION = r3ConsoHalf({
 const SWAC_2023_PLAYOFFS = r3ChampHalfBowl({
   colors: SWAC_CLR, logo: "SWAC", logoSrc: SWAC_MARK, trophy: SWAC_TROPHY,
   banners: SWAC_BANNERS,
-  bowlName: "The 7Eleven Seventh Place Bowl",
+  bowlName: SWAC_BOWL_NAME_2023,
   wk15: [
     ["Bethune", "228.70", "Jackson St", "274.25"],
     ["SC St", "247.25", "Alabama St", "184.15"],
@@ -11241,8 +11500,8 @@ const XII_2022_CONSOLATION = r3ConsoHalf({
 
 // --- 2024 SEC, ranks 1-8 (championship half) --------------------------------
 // Transcribed from her PFA_Playoffs_2024 - SEC.csv export, confirmed
-// 2026-08-17. The Week 18 OKKY Bowl (Oklahoma vs Kentucky, 0.00-0.00,
-// unplayed) was skipped per her call, same as TEN's bowls field.
+// 2026-08-17. Its Week 18 OKKY Bowl read 0.00-0.00 on the sheet; the
+// real score is in SEC_2024_BOWLS.
 const SEC_2024_PLAYOFFS = r3ChampHalf({
   colors: SEC_CLR, logo: "SEC", logoSrc: SEC_MARK, trophy: SEC_TROPHY,
   banners: SEC_BANNERS,
@@ -11417,6 +11676,7 @@ const SEC_2022_CONSOLATION = r3ConsoHalf({
 // need their own short-name check before being added.
 const R3_LIVE = {
   SEC: {
+    thirdPlaceBowl: { name: "OKKY Bowl", rosterIds: [11, 12] }, // 2026 only (#92)
     colors: SEC_CLR, logoSrc: SEC_MARK, trophy: SEC_TROPHY, logo: "SEC",
     banners: SEC_BANNERS, consoBanners: SEC_CONSO_BANNERS,
   },
@@ -11468,6 +11728,7 @@ const R3_LIVE = {
     banners: IVY_BANNERS, consoBanners: IVY_CONSO_BANNERS,
   },
   SWAC: {
+    bowlName: SWAC_BOWL_NAME, // the 7th-place game's name; check it each season
     colors: SWAC_CLR, logoSrc: SWAC_MARK, trophy: SWAC_TROPHY, logo: "SWAC",
     banners: SWAC_BANNERS, consoBanners: SWAC_CONSO_BANNERS,
     // 2026-12-10/13: entries keyed by ROSTER_IDENTITY's canonical names (the
@@ -11685,7 +11946,13 @@ function r3ScoredHalfFromGames(cfg, games, wk15Tuples, half) {
   };
   if (half === "playoffs") {
     o.third = r3LiveTuple(games.third);
+    // 3rd place doubling as a named bowl, only if those two really are in it.
+    const bowl = cfg.thirdPlaceBowl, g3 = games.third || {};
+    if (bowl && g3.a && g3.b && bowl.rosterIds.includes(Number(g3.a.rosterId)) && bowl.rosterIds.includes(Number(g3.b.rosterId))) {
+      o.thirdLabel = `${bowl.name} (3rd\u00a0place)`;
+    }
     o.seventh = r3LiveTuple(games.seventh);
+    if (cfg.bowlName) return r3ChampHalfBowl({ ...o, bowlName: cfg.bowlName });
     return r3ChampHalf(o);
   }
   o.eleventh = r3LiveTuple(games.third);
@@ -13925,10 +14192,10 @@ const GRID_BRACKETS = {
     IVY: { playoffs: IVY_2024_PLAYOFFS, consolation: IVY_2024_CONSOLATION },
     SOCO: { playoffs: SOCO_2024_PLAYOFFS, consolation: SOCO_2024_CONSOLATION },
     SUN: { playoffs: SUN_2024_PLAYOFFS, consolation: SUN_2024_CONSOLATION },
-    TEN: { playoffs: TEN_2024_PLAYOFFS, consolation: TEN_2024_CONSOLATION },
+    TEN: { playoffs: TEN_2024_PLAYOFFS, consolation: TEN_2024_CONSOLATION, bowls: TEN_2024_BOWLS },
     ACC: { playoffs: ACC_2024_PLAYOFFS, consolation: ACC_2024_CONSOLATION },
     "BIG XII": { playoffs: XII_2024_PLAYOFFS, consolation: XII_2024_CONSOLATION },
-    SEC: { playoffs: SEC_2024_PLAYOFFS, consolation: SEC_2024_CONSOLATION },
+    SEC: { playoffs: SEC_2024_PLAYOFFS, consolation: SEC_2024_CONSOLATION, bowls: SEC_2024_BOWLS },
     USFL: { playoffs: USFL_2024_PLAYOFFS, consolation: USFL_2024_CONSOLATION },
     XFL: { playoffs: XFL_2024_PLAYOFFS, consolation: XFL_2024_CONSOLATION },
     NFL: { playoffs: NFL_2024_PLAYOFFS, consolation: NFL_2024_CONSOLATION },
@@ -13947,7 +14214,7 @@ const GRID_BRACKETS = {
     TEN: { playoffs: PAC12_2023_PLAYOFFS, consolation: PAC12_2023_CONSOLATION },
     ACC: { playoffs: ACC_2023_PLAYOFFS, consolation: ACC_2023_CONSOLATION },
     "BIG XII": { playoffs: XII_2023_PLAYOFFS, consolation: XII_2023_CONSOLATION },
-    SEC: { playoffs: SEC_2023_PLAYOFFS, consolation: SEC_2023_CONSOLATION },
+    SEC: { playoffs: SEC_2023_PLAYOFFS, consolation: SEC_2023_CONSOLATION, bowls: SEC_2023_BOWLS },
     XFL: { playoffs: XFL_2023_PLAYOFFS, consolation: XFL_2023_CONSOLATION },
     USFL: { playoffs: USFL_2023_PLAYOFFS, consolation: USFL_2023_CONSOLATION },
     NFL: { playoffs: NFL_2023_PLAYOFFS, consolation: NFL_2023_CONSOLATION },
@@ -14760,7 +15027,7 @@ function PublicRules() {
   return (
     <div className="min-h-screen w-full" style={{ background: C.ink, color: C.chalk, fontFamily: "'Barlow', sans-serif" }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Urbanist:wght@600;700;800&family=Cinzel:wght@700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Urbanist:wght@600;700;800&family=Cinzel:wght@700&family=Comic+Neue:wght@700&family=Anton&display=swap');
       `}</style>
       <header className="px-4 sm:px-6 pt-6 pb-4" style={{ borderBottom: `1px solid ${C.line}` }}>
         <div className="max-w-6xl mx-auto flex items-center gap-3">
@@ -16935,6 +17202,7 @@ export default function App() {
     const leagueId = leagueMap[tierKey];
     if (!leagueId) return;
     let cancelled = false;
+    const bowl18 = nflState.week >= 18 && (LIVE_BOWLS[tierKey] || []).some((b) => b.week === 18);
     (async () => {
       const weekMap = {};
       const fetchWeek = async (week) => {
@@ -16950,6 +17218,13 @@ export default function App() {
         await fetchWeek(wk);
         if (cancelled) return;
       }
+      // A week-18 bowl (#93). Straight from Sleeper: week 18 counts for nothing
+      // else, so it stays out of the stored results and the 300 Club check.
+      if (bowl18) {
+        const m = await j(`${SLEEPER}/league/${leagueId}/matchups/18`).catch(() => null);
+        if (cancelled) return;
+        if (Array.isArray(m)) weekMap[18] = Object.fromEntries(m.map((t) => [t.roster_id, t.points || 0]));
+      }
       weekMap.__liveWeek = nflState.week;
       if (!cancelled) setLiveBracketScores((c) => ({ ...c, [tierKey]: { ...weekMap, ...pickLiveWeek(c[tierKey], nflState.week) } }));
     })();
@@ -16958,7 +17233,7 @@ export default function App() {
     // getWeeklyResultCached, whose in-memory cache froze the first read for
     // the whole visit. Same pattern as the Tournament poll (#48).
     const liveWk = nflState.week;
-    const pollable = liveWk >= playoffStartWeekFor(tierKey) && liveWk <= X_SEASON_WEEKS;
+    const pollable = liveWk >= playoffStartWeekFor(tierKey) && (liveWk <= X_SEASON_WEEKS || (bowl18 && liveWk === 18));
     const poll = async () => {
       if (typeof document !== "undefined" && document.hidden) return;
       try {
@@ -19664,7 +19939,7 @@ export default function App() {
         </div>
       )}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Urbanist:wght@600;700;800&family=Cinzel:wght@700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&family=Urbanist:wght@600;700;800&family=Cinzel:wght@700&family=Comic+Neue:wght@700&family=Anton&display=swap');
         ::-webkit-scrollbar { height: 6px; width: 8px; }
         ::-webkit-scrollbar-thumb { background: ${C.line}; border-radius: 3px; }
         input::placeholder, textarea::placeholder { color: ${C.slate}; opacity: 0.7; }
@@ -20284,8 +20559,9 @@ export default function App() {
                           <>
                             <GridBracket data={GRID_BRACKETS[standingsSeason][tierKey][g.key]} />
                             {g.key === "consolation" && GRID_BRACKETS[standingsSeason][tierKey].bowls && (
-                              <GBowls data={GRID_BRACKETS[standingsSeason][tierKey].bowls} />
+                              <GBowls data={GRID_BRACKETS[standingsSeason][tierKey].bowls} tierKey={tierKey} />
                             )}
+                            {g.key === "consolation" && tierKey === "SWAC" && <TackyBowl key={standingsSeason} year={standingsSeason} />}
                           </>
                         ) : r1 && r1[g.key] ? (
                           <CompletedBracketFlow
@@ -20337,6 +20613,8 @@ export default function App() {
                     <div className="text-sm font-semibold mb-2" style={{ color: C.chalk }}>Consolation — ranks {tier.size / 2 + 1}–{tier.size}</div>
                     <GridBracket data={liveGrid.consolation} />
                   </div>
+                  {LIVE_BOWLS[tierKey] && <GBowls data={liveBowlsData(tierKey, liveBracketScores[tierKey])} tierKey={tierKey} />}
+                  {tierKey === "SWAC" && <TackyBowl key={standingsSeason} year={standingsSeason} scores={liveBracketScores.SWAC} />}
                 </div>
               )}
 
